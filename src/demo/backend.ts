@@ -738,6 +738,13 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       const paths = Array.isArray(args.paths) ? (args.paths as string[]) : [];
       return { done: paths.length, failed: [] };
     }
+    case "has_system_preview":
+      return false;
+    case "open_system_preview":
+      throw new Error("演示模式没有 Windows Shell 预览处理器");
+    case "set_system_preview_bounds":
+    case "close_system_preview":
+      return null;
     case "folder_tag_target_count": {      const folder = requireItem(num(args.id));
       if (folder.type !== "folder") return 0;
       return state.items.filter(

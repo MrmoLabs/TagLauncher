@@ -639,6 +639,10 @@ pub fn run() {
             get_audio_preview,
             probe_video_playback,
             prepare_video_preview,
+            has_system_preview,
+            open_system_preview,
+            set_system_preview_bounds,
+            close_system_preview,
             folder_tag_target_count,
             apply_folder_item_tags,
             // 标签管理

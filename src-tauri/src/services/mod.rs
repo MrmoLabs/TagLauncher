@@ -8,6 +8,7 @@ pub mod item_service;
 pub mod launch_service;
 pub mod object_preview_service;
 pub mod path_service;
+pub mod preview_handler;
 pub mod recolor_service;
 pub mod reconcile_runtime;
 pub mod recycle_bin;

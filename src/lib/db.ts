@@ -608,6 +608,34 @@ export async function transferCabinetEntries(
   return invokeCmd("transfer_cabinet_entries", { cabinetId, paths, targetDir, mode });
 }
 
+// ---- 系统预览（Windows Shell 预览处理器） ----
+
+/** 系统预览区域：物理像素，相对主窗口客户区。 */
+export interface PreviewRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** 该文件是否有 Windows Shell 预览处理器（与资源管理器预览窗格同一套）。 */
+export async function hasSystemPreview(path: string): Promise<boolean> {
+  return invokeCmd("has_system_preview", { path });
+}
+
+/** 在右侧窗格区域宿主系统预览处理器；失败时调用方回退到应用内预览。 */
+export async function openSystemPreview(path: string, rect: PreviewRect): Promise<void> {
+  return invokeCmd("open_system_preview", { path, rect });
+}
+
+export async function setSystemPreviewBounds(rect: PreviewRect): Promise<void> {
+  return invokeCmd("set_system_preview_bounds", { rect });
+}
+
+export async function closeSystemPreview(): Promise<void> {
+  return invokeCmd("close_system_preview");
+}
+
 // ---- 收藏 ----
 
 /** 切换收藏状态，返回新的收藏状态 */

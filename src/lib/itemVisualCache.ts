@@ -15,6 +15,13 @@ const entries = new Map<string, Entry>();
 const MAX_CONCURRENT = 4;
 const MAX_CACHED = 8192;
 let running = 0;
+// 滚动期间暂停新的取图任务：缩略图生成会占 CPU/IO，停下来再补，滚动才跟手
+let paused = false;
+export function setVisualLoadingPaused(value: boolean): void {
+  if (paused === value) return;
+  paused = value;
+  if (!value) pump();
+}
 // 待取队列：订阅时只入队，避免每次挂载都遍历整张缓存表（大列表滚动时是主要卡顿源）
 const queue: string[] = [];
 const queued = new Set<string>();
@@ -60,6 +67,7 @@ function trimCache() {
 }
 
 function pump() {
+  if (paused) return;
   while (running < MAX_CONCURRENT && queue.length > 0) {
     const key = queue.shift()!;
     queued.delete(key);

@@ -40,6 +40,7 @@ import { useCardPointerHighlight } from "./hooks/useCardPointerHighlight";
 import { useAppStore } from "./stores/appStore";
 import { useQuickLocate } from "./hooks/useQuickLocate";
 import { useInternalDragStore } from "./stores/internalDragStore";
+import { setVisualLoadingPaused } from "./lib/itemVisualCache";
 import { copyText } from "./lib/clipboard";
 import { formatPathCopy, idsNeedingFavoriteToggle } from "./lib/itemQuery";
 import { ensurePinyin } from "./lib/pinyinProvider";
@@ -248,6 +249,42 @@ function App() {
       return next;
     });
   }, []);
+
+  // 滚动时暂停缩略图生成（停 220ms 后恢复）：避免滚动中持续取图/解码造成顿挫
+  useEffect(() => {
+    let timer: number | undefined;
+    const onScroll = () => {
+      setVisualLoadingPaused(true);
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        setVisualLoadingPaused(false);
+      }, 220);
+    };
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      window.removeEventListener("scroll", onScroll, true);
+      if (timer !== undefined) window.clearTimeout(timer);
+      setVisualLoadingPaused(false);
+    };
+  }, []);
+
+  // 有弹窗/浮层时暂停系统预览，否则原生窗口会盖在浮层之上
+  const overlaySuspendsPreview =
+    useAppStore(
+      (state) =>
+        state.previewItemId !== null ||
+        state.commandPaletteOpen ||
+        state.tagGraphOpen ||
+        state.shortcutsHelpOpen ||
+        state.noteEditorItemId !== null ||
+        state.tagEditorItemId !== null ||
+        state.aliasEditorItemId !== null ||
+        state.renameItemId !== null ||
+        state.batchRenameOpen ||
+        state.missingReviewOpen,
+    ) ||
+    showSettings;
 
   // Alt+P（与资源管理器一致）切换右侧预览窗格；输入中/覆盖层打开时不抢键
   useEffect(() => {
@@ -852,6 +889,7 @@ function App() {
                 onTagSelect={(tagId) => useAppStore.getState().setSelectedTagIds([tagId])}
                 onEditTags={(id) => useAppStore.getState().setTagEditorItemId(id)}
                 onClose={togglePreviewPane}
+                suspended={overlaySuspendsPreview}
               />
             </Suspense>
           )}

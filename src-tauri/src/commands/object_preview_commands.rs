@@ -1,7 +1,7 @@
 use crate::db::Database;
 use crate::services::search_index::SearchIndex;
-use crate::services::{asset_scope, launch_service, object_preview_service, synonym_service, video_preview_service};
-use tauri::{AppHandle, State};
+use crate::services::{asset_scope, launch_service, object_preview_service, preview_handler, synonym_service, video_preview_service};
+use tauri::{AppHandle, Manager, State};
 
 // 各命令均做同步文件 IO（目录枚举/音频解析），用 (async) 放到工作线程避免冻结 UI；
 // 函数体全同步（无 await）。直接走只读连接 + SearchIndex 无锁内存快照做零分配路径归属核对，
@@ -73,6 +73,48 @@ pub async fn prepare_video_preview(
     })
     .await
     .map_err(|e| format!("转码任务异常：{e}"))?
+}
+
+/// 该文件是否有 Windows Shell 预览处理器（资源管理器预览窗格同一套）。
+#[tauri::command(async)]
+pub fn has_system_preview(
+    app: AppHandle,
+    db: State<Database>,
+    index: State<SearchIndex>,
+    path: String,
+) -> Result<bool, String> {
+    allow_preview(&app, &db, &index, &path)?;
+    Ok(preview_handler::has_handler(&path))
+}
+
+/// 在右侧窗格里宿主系统预览处理器；失败时前端回退到应用内预览。
+#[tauri::command(async)]
+pub fn open_system_preview(
+    app: AppHandle,
+    db: State<Database>,
+    index: State<SearchIndex>,
+    path: String,
+    rect: preview_handler::PreviewRect,
+) -> Result<(), String> {
+    allow_preview(&app, &db, &index, &path)?;
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "主窗口不存在".to_string())?;
+    let hwnd = window
+        .hwnd()
+        .map_err(|e| format!("无法获取主窗口句柄：{e}"))?;
+    preview_handler::open(hwnd.0 as isize, &path, rect)
+}
+
+/// 跟随窗格/窗口尺寸更新系统预览区域（物理像素，相对客户区）。
+#[tauri::command(async)]
+pub fn set_system_preview_bounds(rect: preview_handler::PreviewRect) {
+    preview_handler::set_bounds(rect);
+}
+
+#[tauri::command(async)]
+pub fn close_system_preview() {
+    preview_handler::close();
 }
 
 /// 用系统关联程序打开库内文件夹对象之下的文件或子目录（预览下钻时的「打开」）。
