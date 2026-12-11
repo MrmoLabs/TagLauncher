@@ -274,7 +274,7 @@ function ItemCardBody({
             >
               <SearchHighlightText text={itemDisplayName(item)} query={searchQuery} />
             </h3>
-            {iconSizeScale >= 1.5 && (
+            {(iconSizeScale >= 1.5 || selected) && (
               <div className="mt-1.5 w-full" onClick={(event) => event.stopPropagation()}>
                 <DraggableTagList item={item} searchQuery={searchQuery} onReorder={onSetTags} onRemoveTag={onRemoveTagFromItem} maxVisible={cardSizeScale < 0.9 ? 1 : undefined} onAdd={() => setShowTagEditor(true)} />
               </div>
