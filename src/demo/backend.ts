@@ -736,7 +736,7 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       const cabinet = requireCabinet(num(args.cabinetId));
       if (!cabinet.folder_path) throw new Error("该文件柜没有绑定磁盘文件夹，不能直接管理文件");
       const paths = Array.isArray(args.paths) ? (args.paths as string[]) : [];
-      return { done: paths.length, failed: [] };
+      return { done: paths.length, failed: [], paths };
     }
     case "has_system_preview":
       return false;

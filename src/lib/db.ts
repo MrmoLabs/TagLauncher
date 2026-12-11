@@ -591,6 +591,8 @@ export async function applyFolderItemTags(
 export interface TransferEntriesResult {
   done: number;
   failed: Array<{ path: string; error: string }>;
+  /** 成功条目在目标目录下的新路径 */
+  paths: string[];
 }
 
 /** 在关联文件夹内的指定目录新建子文件夹，返回新路径。 */

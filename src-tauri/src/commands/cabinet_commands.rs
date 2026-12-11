@@ -174,6 +174,38 @@ fn cabinet_root(conn: &rusqlite::Connection, cabinet_id: i64) -> Result<String, 
         .ok_or_else(|| "该文件柜没有绑定磁盘文件夹，不能直接管理文件".to_string())
 }
 
+/// 文件操作后立即把受影响的路径入库（文件夹会连同子项一起展开）：
+/// 不依赖「文件夹监视」是否开启，操作结果马上能在列表里看到。
+fn import_under_root(db: &Database, root: &str, paths: Vec<String>) {
+    if paths.is_empty() {
+        return;
+    }
+    let mut expanded: Vec<String> = Vec::new();
+    for path in paths {
+        let as_path = std::path::PathBuf::from(&path);
+        expanded.push(path);
+        if as_path.is_dir() {
+            let (children, _) =
+                crate::services::import_paths::walk_folder_entries(&as_path, 50_000, true);
+            expanded.extend(children);
+        }
+    }
+    let hide: Vec<String> = expanded
+        .iter()
+        .filter(|path| crate::commands::object_preview_commands::is_under_dir(root, path))
+        .cloned()
+        .collect();
+    let _ = item_service::add_items_with_context(
+        db,
+        expanded,
+        item_service::AddItemsContext {
+            hide_from_all_paths: hide,
+            cabinet_id: None,
+            tag_ids: Vec::new(),
+        },
+    );
+}
+
 /// 在关联文件夹内新建子文件夹，返回新路径。
 #[tauri::command]
 pub fn create_folder_in_cabinet(
@@ -182,9 +214,13 @@ pub fn create_folder_in_cabinet(
     dir: String,
     name: String,
 ) -> Result<String, String> {
-    let conn = db.get_conn();
-    let root = cabinet_root(&conn, cabinet_id)?;
-    crate::services::file_ops_service::create_folder(&root, &dir, &name)
+    let root = {
+        let conn = db.get_conn();
+        cabinet_root(&conn, cabinet_id)?
+    };
+    let made = crate::services::file_ops_service::create_folder(&root, &dir, &name)?;
+    import_under_root(&db, &root, vec![made.clone()]);
+    Ok(made)
 }
 
 /// 把条目移动/复制到关联文件夹内的目标目录（mode: move | copy）。
@@ -196,7 +232,11 @@ pub fn transfer_cabinet_entries(
     target_dir: String,
     mode: String,
 ) -> Result<crate::services::file_ops_service::TransferResult, String> {
-    let conn = db.get_conn();
-    let root = cabinet_root(&conn, cabinet_id)?;
-    crate::services::file_ops_service::transfer_entries(&root, paths, &target_dir, &mode)
+    let root = {
+        let conn = db.get_conn();
+        cabinet_root(&conn, cabinet_id)?
+    };
+    let result = crate::services::file_ops_service::transfer_entries(&root, paths, &target_dir, &mode)?;
+    import_under_root(&db, &root, result.paths.clone());
+    Ok(result)
 }

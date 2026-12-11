@@ -16,6 +16,8 @@ use crate::commands::object_preview_commands::{is_under_dir, paths_equal};
 pub struct TransferResult {
     pub done: usize,
     pub failed: Vec<TransferFailure>,
+    /// 成功条目在目标目录下的新路径（调用方据此立刻入库，不依赖文件夹监视）
+    pub paths: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -155,9 +157,11 @@ pub fn transfer_entries(
     let mut result = TransferResult {
         done: 0,
         failed: Vec::new(),
+        paths: Vec::new(),
     };
     for raw in paths {
         let src = PathBuf::from(&raw);
+        let mut dest_path: Option<String> = None;
         let outcome = (|| -> Result<(), String> {
             ensure_under_root(root, &raw)?;
             if paths_equal(root, &raw) {
@@ -174,6 +178,7 @@ pub fn transfer_entries(
                 .ok_or_else(|| "无法取得条目名称".to_string())?;
             let dest = target.join(name);
             if paths_equal(&dest.to_string_lossy(), &raw) {
+                dest_path = Some(raw.clone());
                 return Ok(());
             }
             if src.is_dir()
@@ -186,10 +191,17 @@ pub fn transfer_entries(
             if dest.exists() {
                 return Err("目标目录已有同名条目".to_string());
             }
-            transfer_one(&src, &dest, move_it)
+            transfer_one(&src, &dest, move_it)?;
+            dest_path = Some(dest.to_string_lossy().into_owned());
+            Ok(())
         })();
         match outcome {
-            Ok(()) => result.done += 1,
+            Ok(()) => {
+                result.done += 1;
+                if let Some(path) = dest_path {
+                    result.paths.push(path);
+                }
+            }
             Err(error) => result.failed.push(TransferFailure { path: raw, error }),
         }
     }
@@ -255,6 +267,8 @@ mod tests {
         assert_eq!(moved.done, 1);
         assert!(!file.exists());
         assert!(sub.join("a.txt").exists());
+        // 返回成功后的新路径：调用方据此立即入库，不依赖文件夹监视
+        assert_eq!(moved.paths, vec![sub.join("a.txt").to_string_lossy().into_owned()]);
 
         let copied = transfer_entries(
             &root_s,
@@ -266,6 +280,7 @@ mod tests {
         assert_eq!(copied.done, 1);
         assert!(root.join("a.txt").exists());
         assert!(sub.join("a.txt").exists());
+        assert_eq!(copied.paths, vec![root.join("a.txt").to_string_lossy().into_owned()]);
 
         // 同名不覆盖
         let again = transfer_entries(
