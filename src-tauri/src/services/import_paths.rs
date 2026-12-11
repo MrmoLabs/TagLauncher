@@ -7,8 +7,9 @@
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
-/// 单次展开的文件数上限，避免把整盘误拖进来卡死导入。
-pub const FOLDER_IMPORT_FILE_CAP: usize = 2000;
+/// 单次展开的文件数上限。自动分批导入（每批 500，带进度与取消）已经能处理大批量，
+/// 这里只保留一个防止误拖整个磁盘的硬保险丝（与监视单根上限 50,000 对齐）。
+pub const FOLDER_IMPORT_FILE_CAP: usize = 50_000;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

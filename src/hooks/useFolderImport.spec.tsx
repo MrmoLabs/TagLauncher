@@ -82,4 +82,53 @@ describe("useFolderImport 导入上下文快照", () => {
     expect(addItems).toHaveBeenCalledWith(["D:\\x.exe"], {});
     expect(showToast).toHaveBeenCalledWith(expect.stringContaining("不会被移入"), "info");
   });
+
+  it("大批量文件夹自动按 500 一批导入，并显示进度", async () => {
+    vi.mocked(db.classifyImportPaths).mockResolvedValue({ files: [], folders: ["D:\\Huge"] });
+    const files = Array.from({ length: 1200 }, (_, index) => `D:\\Huge\\f${index}.txt`);
+    vi.mocked(db.expandFolderImport).mockResolvedValue({ paths: files, truncated: false });
+    const addItems = vi.fn(async () => ({ created: 500, existing: 0, failed: 0 }));
+    const { result } = renderHook(() => useFolderImport(addItems));
+    await act(async () => { await result.current.requestAddPaths(["D:\\Huge"]); });
+
+    await act(async () => {
+      await result.current.folderImportDialog.onConfirm("both", false);
+    });
+
+    // 1200 个文件 + 投放根目录 = 1201 条，按 500 一批切成 500 + 500 + 201
+    expect(addItems).toHaveBeenCalledTimes(3);
+    expect(addItems.mock.calls.map((call) => (call[0] as string[]).length)).toEqual([500, 500, 201]);
+    for (const call of addItems.mock.calls) {
+      expect(call[2]).toEqual({ silent: true });
+    }
+    // 结束后进度清空，并给出汇总提示
+    expect(result.current.importProgress).toBeNull();
+    expect(showToast).toHaveBeenCalledWith("已导入 1500 个对象", "success");
+  });
+
+  it("导入中取消：当前批次结束后停止，不再继续后续批次", async () => {
+    vi.mocked(db.classifyImportPaths).mockResolvedValue({ files: [], folders: ["D:\\Huge"] });
+    const files = Array.from({ length: 1200 }, (_, index) => `D:\\Huge\\f${index}.txt`);
+    vi.mocked(db.expandFolderImport).mockResolvedValue({ paths: files, truncated: false });
+    let releaseFirst!: (value: { created: number; existing: number; failed: number }) => void;
+    const addItems = vi.fn(
+      () => new Promise<{ created: number; existing: number; failed: number }>((resolve) => { releaseFirst = resolve; }),
+    );
+    const { result } = renderHook(() => useFolderImport(addItems));
+    await act(async () => { await result.current.requestAddPaths(["D:\\Huge"]); });
+
+    let confirm!: Promise<void>;
+    act(() => { confirm = result.current.folderImportDialog.onConfirm("both", false); });
+    await waitFor(() => expect(addItems).toHaveBeenCalledTimes(1));
+
+    act(() => { result.current.cancelImport(); });
+    await act(async () => {
+      releaseFirst({ created: 500, existing: 0, failed: 0 });
+      await confirm;
+    });
+
+    expect(addItems).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(expect.stringContaining("已取消导入"), "info");
+    expect(result.current.importProgress).toBeNull();
+  });
 });

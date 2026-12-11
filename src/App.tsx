@@ -18,6 +18,7 @@ import { ItemTagsEditor } from "./components/ItemTagsEditor";
 import { RenameDialog } from "./components/RenameDialog";
 import { BatchRenameDialog } from "./components/BatchRenameDialog";
 import { AddFolderImportDialog } from "./components/AddFolderImportDialog";
+import { FolderImportProgress } from "./components/FolderImportProgress";
 import { AiTaggingModal } from "./components/AiTaggingModal";
 import { StatusBar } from "./components/StatusBar";
 import { TagFilterBar } from "./components/TagFilterBar";
@@ -232,7 +233,7 @@ function App() {
     }
   });
 
-  const { requestAddPaths, folderImportDialog } = useFolderImport(addItems);
+  const { requestAddPaths, folderImportDialog, importProgress, cancelImport } = useFolderImport(addItems);
 
   // 外部文件拖拽导入（原生 + DOM 双通道，dragOver 遮罩 + 落点去重）
   const { dragOver, dragHandlers } = useExternalFileDrop(requestAddPaths);
@@ -805,6 +806,7 @@ function App() {
       </Suspense>
       <RemoveFromAppConfirmDialog {...removeDialog} />
       <AddFolderImportDialog {...folderImportDialog} />
+      {importProgress && <FolderImportProgress state={importProgress} onCancel={cancelImport} />}
       <Suspense fallback={null}>
         {showSettings && <SettingsPanel open onClose={() => setShowSettings(false)} />}
       </Suspense>
