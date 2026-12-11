@@ -31,13 +31,14 @@ describe("可见图标请求", () => {
     expect(getVisual).not.toHaveBeenCalled();
   });
 
-  it("自定义图标、图片与失效对象直接返回，无需 IPC", () => {
+  it("自定义图标与失效对象直接返回；图片改走缩略图（不再直接解码原图）", () => {
     const listener = vi.fn();
     cache.subscribeItemVisual({ ...item(1), icon_path: "D:/custom.png" }, listener);
     cache.subscribeItemVisual({ ...item(2), type: "image" }, listener);
     cache.subscribeItemVisual({ ...item(3), is_missing: true }, listener);
-    expect(listener.mock.calls).toEqual([["D:/custom.png"], [item(2).path], [null]]);
-    expect(getVisual).not.toHaveBeenCalled();
+    expect(listener.mock.calls).toEqual([["D:/custom.png"], [null]]);
+    expect(getVisual).toHaveBeenCalledTimes(1);
+    expect(getVisual).toHaveBeenCalledWith(2);
   });
 
   it("同一对象的多个组件共享请求和完成后的缓存", async () => {

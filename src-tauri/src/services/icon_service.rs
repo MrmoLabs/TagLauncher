@@ -125,10 +125,20 @@ pub fn fill_cached_auto_visuals_fast(app: &AppHandle, items: &mut [ItemWithTags]
         }
         for row in items.iter_mut() {
             let item = &mut row.item;
-            if has_icon_path(item) || item.is_missing || item.item_type == "image" {
+            if has_icon_path(item) || item.is_missing {
                 continue;
             }
             let key = item_cache_key(&item.path, item.fs_modified_at);
+            if item.item_type == "image" {
+                // 图片卡片只用缓存的 256px 缩略图；缓存未命中时保持类型图标，
+                // 由逐卡慢路径生成，避免大图直接进 <img>（全尺寸解码非常卡）。
+                let name = format!("{key}-thumb.png");
+                if idx.files.contains(name.as_str()) {
+                    item.auto_icon_path =
+                        Some(cache_dir.join(name).to_string_lossy().into_owned());
+                }
+                continue;
+            }
             if item.item_type == "audio" {
                 for ext in ["jpg", "jpeg", "png", "gif", "bmp", "tiff"] {
                     let name = format!("{key}-cover.{ext}");
@@ -169,15 +179,20 @@ pub fn fill_cached_auto_visuals_fast(app: &AppHandle, items: &mut [ItemWithTags]
 
 /// 计算自动缩略图/图标路径（慢路径：缓存未命中时按平台原生能力提取并原子落盘）。
 fn auto_visual_path(app: &AppHandle, item: &Item) -> Option<String> {
-    if item.item_type == "image" {
-        return Some(item.path.clone());
-    }
-
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
         let cache_dir = resolve_cache_dir(app)?;
         ensure_cache_index_loaded(cache_dir);
         let cache_key = item_cache_key(&item.path, item.fs_modified_at);
+
+        if item.item_type == "image" {
+            // 图片：256px 缩略图（Shell/QuickLook），避免整张原图在列表里解码。
+            return match image_thumbnail_cached_path(cache_dir, &cache_key, &item.path) {
+                Some(path) => Some(path.to_string_lossy().to_string()),
+                // 缩略图不可用（少见）时退回原图，保证至少能显示
+                None => Some(item.path.clone()),
+            };
+        }
 
         if item.item_type == "audio" {
             if let Some(path) = audio_cover_cached_path(cache_dir, &cache_key, &item.path) {
@@ -225,7 +240,12 @@ fn auto_visual_path(app: &AppHandle, item: &Item) -> Option<String> {
     }
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let _ = app;
+    {
+        let _ = app;
+        if item.item_type == "image" {
+            return Some(item.path.clone());
+        }
+    }
 
     None
 }
@@ -347,6 +367,59 @@ fn none_marker_is_fresh(path: &Path, ttl: std::time::Duration) -> bool {
     match modified.elapsed() {
         Ok(elapsed) => elapsed < ttl,
         Err(_) => true,
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn image_thumbnail_cached_path(cache_dir: &Path, key: &str, input_path: &str) -> Option<PathBuf> {
+    let file_name = format!("{key}-thumb.png");
+    let thumb_path = cache_dir.join(&file_name);
+    if thumb_path.exists() {
+        record_cached_file(&file_name);
+        return Some(thumb_path);
+    }
+    let none_marker = cache_dir.join(format!("{key}-thumb.none"));
+    if none_marker_is_fresh(&none_marker, VIDEO_THUMB_NONE_TTL) {
+        return None;
+    }
+    let _ = std::fs::remove_file(&none_marker);
+    match shell_thumbnail::save_shell_thumbnail_png(input_path, &thumb_path) {
+        Ok(()) if thumb_path.exists() => {
+            record_cached_file(&file_name);
+            Some(thumb_path)
+        }
+        _ => {
+            let _ = std::fs::write(none_marker, []);
+            None
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn image_thumbnail_cached_path(cache_dir: &Path, key: &str, input_path: &str) -> Option<PathBuf> {
+    let file_name = format!("{key}-thumb.png");
+    let thumb_path = cache_dir.join(&file_name);
+    if thumb_path.exists() {
+        record_cached_file(&file_name);
+        return Some(thumb_path);
+    }
+    if file_identity::is_cloud_placeholder_path(input_path) {
+        return None;
+    }
+    let none_marker = cache_dir.join(format!("{key}-thumb.none"));
+    if none_marker_is_fresh(&none_marker, VIDEO_THUMB_NONE_TTL) {
+        return None;
+    }
+    let _ = std::fs::remove_file(&none_marker);
+    match extract_macos_quicklook_png(input_path, &thumb_path) {
+        Ok(true) if thumb_path.exists() => {
+            record_cached_file(&file_name);
+            Some(thumb_path)
+        }
+        _ => {
+            let _ = std::fs::write(none_marker, []);
+            None
+        }
     }
 }
 

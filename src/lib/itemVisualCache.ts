@@ -15,6 +15,16 @@ const entries = new Map<string, Entry>();
 const MAX_CONCURRENT = 4;
 const MAX_CACHED = 8192;
 let running = 0;
+// 待取队列：订阅时只入队，避免每次挂载都遍历整张缓存表（大列表滚动时是主要卡顿源）
+const queue: string[] = [];
+const queued = new Set<string>();
+
+function enqueue(key: string) {
+  if (queued.has(key)) return;
+  queued.add(key);
+  queue.push(key);
+  pump();
+}
 
 registerPerfStats("itemVisuals", () => {
   let valueChars = 0;
@@ -32,12 +42,13 @@ export function itemVisualKey(item: Item): string {
   return JSON.stringify([item.id, item.path, item.type, item.is_missing, item.icon_path, item.auto_icon_path ?? null]);
 }
 
-/** 自定义图标与图片本身可以直接显示，失效对象保留类型图标。 */
+/** 自定义图标与已缓存的自动缩略图可以直接显示，失效对象保留类型图标。 */
 export function immediateItemVisual(item: Item): string | null | undefined {
   if (item.icon_path?.trim()) return item.icon_path.trim();
   if (item.is_missing) return null;
-  if (item.type === "image") return item.path;
   if (item.auto_icon_path?.trim()) return item.auto_icon_path.trim();
+  // 图片不再直接用原图：全尺寸解码会把大图列表拖到卡死，
+  // 统一走 256px 缩略图（后端生成并缓存），未就绪时先显示类型图标。
   return undefined;
 }
 
@@ -49,9 +60,11 @@ function trimCache() {
 }
 
 function pump() {
-  for (const [key, entry] of entries) {
-    if (running >= MAX_CONCURRENT) break;
-    if (entry.running || entry.value !== undefined || entry.listeners.size === 0) continue;
+  while (running < MAX_CONCURRENT && queue.length > 0) {
+    const key = queue.shift()!;
+    queued.delete(key);
+    const entry = entries.get(key);
+    if (!entry || entry.running || entry.value !== undefined || entry.listeners.size === 0) continue;
     entry.running = true;
     running++;
     void getItemVisual(entry.item.id).then((visual) => {
@@ -101,7 +114,7 @@ export function subscribeItemVisual(item: Item, listener: Listener): () => void 
   const subscribed = entry;
   subscribed.listeners.add(listener);
   if (subscribed.value !== undefined) listener(subscribed.value);
-  else pump();
+  else enqueue(key);
   return () => {
     subscribed.listeners.delete(listener);
     const current = entries.get(key);
@@ -114,7 +127,9 @@ export function subscribeItemVisual(item: Item, listener: Listener): () => void 
 export function invalidateItemVisuals() {
   for (const [key, entry] of entries) {
     if (entry.listeners.size === 0) entries.delete(key);
-    else entries.set(key, { item: entry.item, listeners: entry.listeners, running: false, expiresAt: 0 });
+    else {
+      entries.set(key, { item: entry.item, listeners: entry.listeners, running: false, expiresAt: 0 });
+      enqueue(key);
+    }
   }
-  pump();
 }
