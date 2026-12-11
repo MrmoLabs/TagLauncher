@@ -8,7 +8,7 @@ import { ItemDragHandle } from "./ItemDragHandle";
 import { ItemTagsEditor } from "./ItemTagsEditor";
 import { ItemVisualIcon } from "./ItemVisualIcon";
 import { useItemDragStart } from "./useItemDragStart";
-import { getFileSuffix, getTypeLabel, getTypeDetail, truncatePathMiddle, formatRelativeTime } from "../lib/itemUtils";
+import { getFileSuffix, getTypeLabel, getTypeDetail, truncatePathMiddle, formatRelativeTime, formatMediaDuration } from "../lib/itemUtils";
 import { useInternalDragStore } from "../stores/internalDragStore";
 import { useAppStore } from "../stores/appStore";
 import { useModItemSlots } from "../hooks/useModItemSlots";
@@ -70,6 +70,7 @@ function ItemRowBody({
   const rowHeight = compact ? ITEM_LIST_COMPACT_ROW_HEIGHT : ITEM_LIST_BASE_ROW_HEIGHT;
   const lastUsedText = showRecent ? formatRelativeTime(item.last_used_at) : "";
   const fileSuffix = getFileSuffix(item);
+  const durationText = item.type === "video" ? formatMediaDuration(item.duration_ms) : null;
 
   const handleItemHandlePointerDown = useItemDragStart({
     item,
@@ -182,6 +183,11 @@ function ItemRowBody({
           {fileSuffix !== "无后缀" && (
             <p className="data-readout mt-0.5 truncate text-[length:calc(13px*var(--ui-font-scale,1))] text-[var(--text-faint)]" title={fileSuffix}>
               {fileSuffix}
+            </p>
+          )}
+          {durationText && (
+            <p className="data-readout mt-0.5 truncate text-[length:calc(13px*var(--ui-font-scale,1))] tabular-nums text-[var(--text-faint)]" title={`视频时长 ${durationText}`}>
+              {durationText}
             </p>
           )}
         </div>

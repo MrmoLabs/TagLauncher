@@ -35,6 +35,8 @@ pub fn create_tables(conn: &Connection) -> Result<(), rusqlite::Error> {
             note TEXT,
             fs_created_at INTEGER,
             fs_modified_at INTEGER,
+            duration_ms INTEGER,
+            media_probed_at INTEGER,
             hide_from_all INTEGER NOT NULL DEFAULT 0,
             alias TEXT
         );

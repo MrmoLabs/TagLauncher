@@ -23,6 +23,7 @@ mod v022_item_alias;
 mod v023_cabinet_parent;
 mod v024_document_type;
 mod v025_hide_from_all_watch;
+mod v026_item_media_duration;
 
 use rusqlite::Connection;
 use std::collections::HashSet;
@@ -202,6 +203,7 @@ fn all_migrations() -> Vec<Box<dyn Migration>> {
         Box::new(v023_cabinet_parent::V023CabinetParent),
         Box::new(v024_document_type::V024DocumentType),
         Box::new(v025_hide_from_all_watch::V025HideFromAllWatch),
+        Box::new(v026_item_media_duration::V026ItemMediaDuration),
     ]
 }
 
@@ -442,8 +444,8 @@ mod tests {
         validate_migration_registry(&migrations).expect("registry must be unique, increasing, and consecutive");
         let versions: Vec<u32> = migrations.iter().map(|m| m.version()).collect();
         let expect: Vec<u32> = (1..=latest_schema_version()).collect();
-        assert_eq!(versions, expect, "必须纳入 v024 document type，版本自 1 连续到 latest（含 v025）");
-        assert_eq!(latest_schema_version(), 25);
+        assert_eq!(versions, expect, "版本必须自 1 连续到 latest（含 v026 媒体时长）");
+        assert_eq!(latest_schema_version(), 26);
     }
 
     #[test]

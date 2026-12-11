@@ -33,6 +33,8 @@ pub struct ViewEntry {
     pub created_at: Arc<str>,
     pub fs_created_at: Option<i64>,
     pub fs_modified_at: Option<i64>,
+    /// 视频时长（毫秒）；非视频或未探测为 None。
+    pub duration_ms: Option<i64>,
     /// `dirKey(parentDir(path))`
     pub parent_key: Arc<str>,
     pub tag_ids: Arc<[i64]>,
@@ -51,6 +53,7 @@ impl Default for ViewEntry {
             created_at: empty_arc_str(),
             fs_created_at: None,
             fs_modified_at: None,
+            duration_ms: None,
             parent_key: empty_arc_str(),
             tag_ids: empty_arc_i64(),
         }
@@ -415,6 +418,22 @@ fn encode_file_time(t: Option<i64>, newest_first: bool) -> u64 {
     }
 }
 
+/// 媒体时长排序键：`None`（非视频/未探测）恒排末尾；`longest_first` 反向。
+#[inline(always)]
+fn encode_media_duration(ms: Option<i64>, longest_first: bool) -> u64 {
+    match ms {
+        None => u64::MAX,
+        Some(v) => {
+            let ordered = (v.max(0) as u64).min(u64::MAX - 2);
+            if longest_first {
+                u64::MAX - 1 - ordered
+            } else {
+                ordered
+            }
+        }
+    }
+}
+
 /// 将任意字节串前 16 字节内联打包为大端 `u128` 寄存器键（不足 16 字节右侧补 `0`）：
 /// 因 `0u8` 为最小字节值，任意两个字节串只要 `prefix16` 不等，其 `u128` 大小关系与字节字典序 **100% 严格等价**；
 /// 仅当 `prefix16` 相等（例如同一分钟内的时间戳）时才回退比较完整切片，彻底消除 `O(N log N)` 排序中的随机堆指针解引用。
@@ -671,6 +690,24 @@ pub fn run_view(
             keys.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
             keys.into_iter().map(|k| k.2).collect()
         }
+        "duration" | "duration-desc" => {
+            // 视频时长排序：未探测/非视频（None）恒排最后；同长按名称名次。
+            let longest_first = params.sort_mode == "duration-desc";
+            let mut keys: Vec<(u64, u64, i64)> = Vec::new();
+            let mut ord = 0u32;
+            for e in entries {
+                if passes_all(e) {
+                    keys.push((
+                        encode_media_duration(e.duration_ms, longest_first),
+                        pack_tie(e.name_rank, ord),
+                        e.id,
+                    ));
+                    ord += 1;
+                }
+            }
+            keys.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            keys.into_iter().map(|k| k.2).collect()
+        }
         "added" => {
             let mut keys: Vec<TsKey<'_>> = Vec::new();
             let mut ord = 0u32;
@@ -914,8 +951,7 @@ pub fn compute_library_stats(
 }
 
 #[cfg(test)]
-mod hide_from_all_tests {
-    use super::*;
+mod hide_from_all_tests {    use super::*;
 
     fn entry(id: i64, hide: bool) -> ViewEntry {
         ViewEntry {
@@ -943,5 +979,44 @@ mod hide_from_all_tests {
         assert_eq!(ids(&entries, false), vec![1, 3], "关上只列出未打标的项");
         assert_eq!(ids(&entries, true), vec![1, 2, 3], "打开后夹内文件重新出现");
         assert_eq!(ids(&entries, false), vec![1, 3], "再关上不丢数据、只藏列表");
+    }
+}
+
+#[cfg(test)]
+mod duration_sort_tests {
+    use super::*;
+
+    fn entry(id: i64, rank: u32, duration: Option<i64>) -> ViewEntry {
+        ViewEntry {
+            id,
+            name_rank: rank,
+            item_type: "video".into(),
+            duration_ms: duration,
+            created_at: "2026-01-01".into(),
+            ..ViewEntry::default()
+        }
+    }
+
+    fn ids(entries: &[ViewEntry], mode: &str) -> Vec<i64> {
+        let mut params = ViewParams::default();
+        params.sort_mode = mode.into();
+        match run_view(entries, &params, None).plan {
+            ViewPlan::Browse(ids) => ids,
+            other => panic!("expected browse, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn duration_sort_keeps_unknown_last_in_both_directions() {
+        let entries = [
+            entry(1, 0, Some(90_000)),
+            entry(2, 1, Some(30_000)),
+            entry(3, 2, None),
+            entry(4, 3, Some(60_000)),
+            entry(5, 4, Some(30_000)),
+        ];
+        // 等长 30s 按名称名次（2 前于 5）；未知时长恒排最后
+        assert_eq!(ids(&entries, "duration"), vec![2, 5, 4, 1, 3]);
+        assert_eq!(ids(&entries, "duration-desc"), vec![1, 4, 2, 5, 3]);
     }
 }

@@ -80,7 +80,7 @@ export const DEMO_ITEMS: DemoItemSeed[] = [
   { id: 6, name: "周杰伦 - 晴天", path: "D:\\Music\\华语流行\\周杰伦 - 晴天.mp3", type: "audio", icon_path: thumb(6), created_at: "2025-01-20T13:00:00Z", last_used_at: "2026-08-25T22:18:00Z", is_favorite: true, tagIds: [8, 26] },
 
   // ---- video ----
-  { id: 11, name: "星际穿越", path: "D:\\Videos\\星际穿越.mp4", type: "video", icon_path: thumb(11), created_at: "2025-06-08T20:30:00Z", last_used_at: "2026-08-22T21:10:00Z", is_favorite: false, tagIds: [2, 9] },
+  { id: 11, name: "星际穿越", path: "D:\\Videos\\星际穿越.mp4", type: "video", icon_path: thumb(11), created_at: "2025-06-08T20:30:00Z", last_used_at: "2026-08-22T21:10:00Z", is_favorite: false, duration_ms: 10_176_000, tagIds: [2, 9] },
 
   // ---- exe ----
   { id: 7, name: "Visual Studio Code", path: "C:\\Program Files\\Microsoft VS Code\\Code.exe", type: "exe", icon_path: thumb(7), created_at: "2025-01-05T08:00:00Z", last_used_at: "2026-08-26T01:30:00Z", is_favorite: true, tagIds: [1, 10, 11] },

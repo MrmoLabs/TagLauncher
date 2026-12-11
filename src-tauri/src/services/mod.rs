@@ -6,6 +6,7 @@ pub mod icon_service;
 pub mod import_paths;
 pub mod item_service;
 pub mod launch_service;
+pub mod media_duration_service;
 pub mod object_preview_service;
 pub mod path_service;
 pub mod preview_handler;

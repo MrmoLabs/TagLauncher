@@ -19,6 +19,7 @@ import { RenameDialog } from "./components/RenameDialog";
 import { BatchRenameDialog } from "./components/BatchRenameDialog";
 import { AddFolderImportDialog } from "./components/AddFolderImportDialog";
 import { FolderImportProgress } from "./components/FolderImportProgress";
+import { VideoDurationProgress } from "./components/VideoDurationProgress";
 import { NewFolderDialog } from "./components/NewFolderDialog";
 import { AiTaggingModal } from "./components/AiTaggingModal";
 import { StatusBar } from "./components/StatusBar";
@@ -107,6 +108,7 @@ function App() {
     confirmSignatureRelocations,
     browseDir,
     linkedMissingIds,
+    durationProbe,
   } = useItems();
   const { tags, addTag, updateTag, removeTag, reorderTags, refresh: refreshTags } = useTags();
   const { addCabinet, updateCabinet, removeCabinet, setCabinetFolder, setCabinetParent, reorderCabinets, refresh: refreshCabinets } = useCabinets();
@@ -1007,6 +1009,7 @@ function App() {
         />
       )}
       {importProgress && <FolderImportProgress state={importProgress} onCancel={cancelImport} />}
+      {durationProbe && <VideoDurationProgress state={durationProbe} />}
       <Suspense fallback={null}>
         {showSettings && <SettingsPanel open onClose={() => setShowSettings(false)} />}
       </Suspense>

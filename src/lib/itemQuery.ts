@@ -9,8 +9,9 @@ import { pinyinSync as pinyin } from "./pinyinProvider";
 import type { ItemWithTags } from "../types";
 import { itemDisplayName } from "./itemDisplay";
 
-/** 工作台排序：智能（收藏→最近使用→名称）/ 名称 / 最近使用 / 添加时间 / 文件创建时间 / 文件修改时间 / 类型；
- *  名称与添加时间带方向变体（-desc 后缀），文件时间带方向变体（-asc 后缀），其余模式固定方向。 */
+/** 工作台排序：智能（收藏→最近使用→名称）/ 名称 / 最近使用 / 添加时间 / 文件创建时间 / 文件修改时间 / 视频时长 / 类型；
+ *  名称与添加时间带方向变体（-desc 后缀），文件时间带方向变体（-asc 后缀），
+ *  视频时长带方向变体（-desc = 长→短），其余模式固定方向。 */
 export type SortMode =
   | "smart"
   | "name"
@@ -22,6 +23,8 @@ export type SortMode =
   | "fs-created-asc"
   | "fs-modified"
   | "fs-modified-asc"
+  | "duration"
+  | "duration-desc"
   | "type";
 
 /** 工作台视图：卡片网格 / 大图标 / 列表 */
@@ -65,6 +68,8 @@ export const SORT_OPTIONS: { value: SortMode; label: string; hint?: string }[] =
   { value: "fs-created-asc", label: "创建时间（旧→新）", hint: "按文件创建时间，最早的在前；取不到时间的排最后" },
   { value: "fs-modified", label: "修改时间（新→旧）", hint: "按文件修改时间，最新的在前；取不到时间的排最后" },
   { value: "fs-modified-asc", label: "修改时间（旧→新）", hint: "按文件修改时间，最早的在前；取不到时间的排最后" },
+  { value: "duration", label: "视频时长（短→长）", hint: "按视频时长从小到大，方便把等长的重复视频排在一起；非视频与未读取时长的排最后" },
+  { value: "duration-desc", label: "视频时长（长→短）", hint: "按视频时长从大到小；非视频与未读取时长的排最后" },
   { value: "type", label: "类型", hint: "按类型分组：文件夹、图片、音频、视频、文本、文档、程序、脚本" },
 ];
 
@@ -129,6 +134,8 @@ export function isSortMode(value: unknown): value is SortMode {
     value === "fs-created-asc" ||
     value === "fs-modified" ||
     value === "fs-modified-asc" ||
+    value === "duration" ||
+    value === "duration-desc" ||
     value === "type"
   );
 }
@@ -200,7 +207,16 @@ export interface SortKeyOverrides {
 
 type SortableItem = Pick<
   ItemWithTags,
-  "id" | "name" | "alias" | "type" | "is_favorite" | "last_used_at" | "created_at" | "fs_created_at" | "fs_modified_at"
+  | "id"
+  | "name"
+  | "alias"
+  | "type"
+  | "is_favorite"
+  | "last_used_at"
+  | "created_at"
+  | "fs_created_at"
+  | "fs_modified_at"
+  | "duration_ms"
 >;
 
 export function compareItems(
@@ -238,6 +254,12 @@ export function compareItems(
     case "fs-modified-asc": {
       const modified = compareFileTimes(a.fs_modified_at, b.fs_modified_at, mode === "fs-modified");
       return modified || compareNames(itemDisplayName(a), itemDisplayName(b));
+    }
+    case "duration":
+    case "duration-desc": {
+      // 未探测/非视频（null）恒排最后；等长时按名称稳定排序，便于相邻排查。
+      const duration = compareFileTimes(a.duration_ms, b.duration_ms, mode === "duration-desc");
+      return duration || compareNames(itemDisplayName(a), itemDisplayName(b));
     }
     case "type": {
       const order = (TYPE_ORDER[a.type] ?? 9) - (TYPE_ORDER[b.type] ?? 9);

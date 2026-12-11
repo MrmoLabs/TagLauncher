@@ -8,7 +8,7 @@ import { ItemDragHandle } from "./ItemDragHandle";
 import { ItemTagsEditor } from "./ItemTagsEditor";
 import { ItemVisualIcon } from "./ItemVisualIcon";
 import { useItemDragStart } from "./useItemDragStart";
-import { getFileSuffix, getTypeLabel, getTypeDetail, formatRelativeTime } from "../lib/itemUtils";
+import { getFileSuffix, getTypeLabel, getTypeDetail, formatRelativeTime, formatMediaDuration } from "../lib/itemUtils";
 import { useInternalDragStore } from "../stores/internalDragStore";
 import { useAppStore } from "../stores/appStore";
 import { useModItemSlots } from "../hooks/useModItemSlots";
@@ -193,6 +193,7 @@ function ItemCardBody({
     handleItemHandlePointerDown(event);
   };
   const fileSuffix = getFileSuffix(item);
+  const durationText = item.type === "video" ? formatMediaDuration(item.duration_ms) : null;
   const { searchQuery, iconSizeScale, cardSizeScale, showRecent, modSlots } = ui;
   const showMetaLine = cardSizeScale >= 1.45 || showRecent;
   const lastUsedText = showMetaLine ? formatRelativeTime(item.last_used_at) : "";
@@ -260,6 +261,14 @@ function ItemCardBody({
               <div className="absolute right-1.5 top-1.5 flex items-center gap-0.5">
                 <FavoriteStar active={item.is_favorite} onClick={onToggleFavorite} />
               </div>
+              {durationText && (
+                <span
+                  className="pointer-events-none absolute bottom-1.5 left-1.5 inline-flex items-center rounded-[var(--radius-sm)] border border-[var(--line-hairline)] bg-[color-mix(in_srgb,var(--bg-card)_88%,transparent)] px-1.5 py-0.5 text-[length:calc(11px*var(--ui-font-scale,1))] font-medium leading-none tabular-nums text-[var(--text-secondary)]"
+                  title={`视频时长 ${durationText}`}
+                >
+                  {durationText}
+                </span>
+              )}
               <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                 <ItemPreviewButton item={item} compact />
                 <ItemDragHandle
@@ -321,6 +330,14 @@ function ItemCardBody({
                       <span aria-hidden="true">·</span>
                       <span className="data-readout truncate" title={fileSuffix}>
                         {fileSuffix}
+                      </span>
+                    </>
+                  )}
+                  {durationText && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="data-readout truncate tabular-nums" title={`视频时长 ${durationText}`}>
+                        {durationText}
                       </span>
                     </>
                   )}

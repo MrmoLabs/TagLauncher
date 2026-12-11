@@ -37,6 +37,20 @@ export function getTypeLabel(itemType: string): string {
   return TYPE_LABELS[itemType] || itemType;
 }
 
+/**
+ * 媒体时长（毫秒）→ `m:ss` / `h:mm:ss`；无效或 ≤0 返回 null。
+ * 卡片角标与列表元信息共用，避免各处重复实现。
+ */
+export function formatMediaDuration(ms: number | null | undefined): string | null {
+  if (ms == null || !Number.isFinite(ms) || ms <= 0) return null;
+  const total = Math.round(ms / 1000);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`;
+}
+
 /** tooltip 全称：「脚本 · PowerShell」；无细节时即展示标签 */
 export function getTypeDetail(itemType: string): string {
   const label = getTypeLabel(itemType);

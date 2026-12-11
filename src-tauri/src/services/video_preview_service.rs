@@ -449,6 +449,34 @@ fn probe_streams(ffprobe: &Path, source: &Path) -> Result<ProbeStreams, String> 
     Ok(streams)
 }
 
+/// 用 ffprobe 读取容器总时长（毫秒）；ffmpeg/ffprobe 缺失或解析失败返回 None。
+/// 供「按时长排序」的批量探测使用（Windows 上通常先走 Shell 属性，失败才回退到这里）。
+pub fn probe_duration_ms(source: &Path) -> Option<u64> {
+    let ffmpeg = resolve_ffmpeg()?;
+    let ffprobe = resolve_ffprobe(&ffmpeg)?;
+    let mut cmd = Command::new(ffprobe);
+    cmd.args([
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+    ])
+    .arg(source);
+    let output = quiet(&mut cmd).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let seconds: f64 = text.trim().parse().ok()?;
+    if !seconds.is_finite() || seconds <= 0.0 {
+        return None;
+    }
+    let ms = (seconds * 1000.0).round();
+    (ms > 0.0 && ms < 3.6e9).then_some(ms as u64)
+}
+
 /// 无损换壳：视频原样复制，音频能复制就复制，否则只重编码音频（仍然很快）。
 fn remux_streams(
     _app: &AppHandle,

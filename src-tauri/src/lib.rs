@@ -639,6 +639,7 @@ pub fn run() {
             get_audio_preview,
             probe_video_playback,
             prepare_video_preview,
+            probe_video_durations,
             has_system_preview,
             open_system_preview,
             set_system_preview_bounds,

@@ -370,4 +370,20 @@ test("名称排序按显示名（有别名用别名），磁盘名不变", () =>
   assert.equal(items[0].name, "aaa.exe");
 });
 
+test("视频时长排序：已知时长在前后两个方向都排前，未知/非视频恒排最后", () => {
+  const entries = [
+    item({ id: 1, name: "a.mp4", type: "video", duration_ms: 90_000 }),
+    item({ id: 2, name: "b.mp4", type: "video", duration_ms: 30_000 }),
+    item({ id: 3, name: "c.mp4", type: "video", duration_ms: 60_000 }),
+    item({ id: 4, name: "d.mp4", type: "video", duration_ms: 30_000 }),
+    item({ id: 5, name: "never-probed.mp4", type: "video" }),
+    item({ id: 6, name: "photo.jpg", type: "image" }),
+  ];
+  const ids = (mode: Parameters<typeof sortItemsByMode>[1]) =>
+    sortItemsByMode(entries, mode).map((entry) => entry.id);
+  // 等长（2 与 4）按名称稳定排序；未知时长与图片在末尾按名称排
+  assert.deepEqual(ids("duration"), [2, 4, 3, 1, 5, 6]);
+  assert.deepEqual(ids("duration-desc"), [1, 3, 2, 4, 5, 6]);
+});
+
 await run("itemQuery");

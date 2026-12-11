@@ -10,11 +10,11 @@ use tauri::AppHandle;
 
 /// SELECT 查询中使用的列名常量
 pub const ITEM_COLS: &str =
-    "id, name, path, type, icon_path, created_at, last_used_at, is_favorite, is_missing, note, fs_created_at, fs_modified_at, hide_from_all, alias";
+    "id, name, path, type, icon_path, created_at, last_used_at, is_favorite, is_missing, note, fs_created_at, fs_modified_at, hide_from_all, alias, duration_ms";
 
 /// `items i` 别名前缀，供 JOIN 查询与 ITEM_COLS 对齐。
 pub const ITEM_COLS_I: &str =
-    "i.id, i.name, i.path, i.type, i.icon_path, i.created_at, i.last_used_at, i.is_favorite, i.is_missing, i.note, i.fs_created_at, i.fs_modified_at, i.hide_from_all, i.alias";
+    "i.id, i.name, i.path, i.type, i.icon_path, i.created_at, i.last_used_at, i.is_favorite, i.is_missing, i.note, i.fs_created_at, i.fs_modified_at, i.hide_from_all, i.alias, i.duration_ms";
 
 /// 默认排序：收藏优先 → 最近使用 → 名称
 pub const ITEM_ORDER: &str = "is_favorite DESC, last_used_at DESC NULLS LAST, name";
@@ -39,6 +39,7 @@ pub fn item_from_row(row: &rusqlite::Row) -> rusqlite::Result<Item> {
         fs_modified_at: row.get(11)?,
         hide_from_all: row.get::<_, i64>(12)? != 0,
         alias: row.get(13)?,
+        duration_ms: row.get(14)?,
     })
 }
 

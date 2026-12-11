@@ -125,6 +125,9 @@ export function useItems() {
   const reloadWaitersRef = useRef<Array<{ epoch: number; resolve: () => void }>>([]);
   const reloadEpochRef = useRef(0);
   const [viewMeta, setViewMeta] = useState<{ browseDir: string | null; libraryTotal: number; cabinetId: number | null; query: string } | null>(null);
+  // 视频时长探测进度（按时长排序且需要补数据时显示）：null = 未在探测
+  const [durationProbe, setDurationProbe] = useState<{ done: number; total: number } | null>(null);
+  const durationProbeRunningRef = useRef(false);
   const [stats, setStats] = useState<db.LibraryStats | null>(null);
   const relocatingRef = useRef<Promise<db.RelocateScanResult> | null>(null);
   const relocateMissingRef = useRef<() => void>(() => {});
@@ -286,6 +289,52 @@ export function useItems() {
         }
       });
   }, [viewArgsKey, cabinetTreeEpoch, scopeKey, reloadEpoch, dataEpoch, runView, store]);
+
+  // 「视频时长」排序：首次进入（或库变化后）自动补齐当前视图内视频的时长，
+  // 完成后重查视图即可按时长排列。探测在锁外多线程执行，仅大库会显示进度。
+  useEffect(() => {
+    const durationSort = sortMode === "duration" || sortMode === "duration-desc";
+    if (!durationSort || view.ids.length === 0 || durationProbeRunningRef.current) {
+      setDurationProbe(null);
+      return;
+    }
+    const ids = view.ids.slice();
+    durationProbeRunningRef.current = true;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    let showTimer: number | undefined;
+    let visible = false;
+    showTimer = window.setTimeout(() => {
+      visible = true;
+      if (!cancelled) setDurationProbe({ done: 0, total: 0 });
+    }, 250);
+    void (async () => {
+      try {
+        const { listen } = await import("@tauri-apps/api/event");
+        const stop = await listen<{ done: number; total: number }>(db.VIDEO_DURATION_PROGRESS_EVENT, (event) => {
+          if (!cancelled && visible) setDurationProbe(event.payload);
+        });
+        if (cancelled) stop();
+        else unlisten = stop;
+        const report = await db.probeVideoDurations(ids);
+        // 读到新时长后重查视图（排序与角标都会更新）；无新增则不必刷新。
+        if (report.found > 0) void loadAll();
+      } catch (error) {
+        console.error("读取视频时长失败:", error);
+      } finally {
+        durationProbeRunningRef.current = false;
+        if (showTimer !== undefined) window.clearTimeout(showTimer);
+        unlisten?.();
+        if (!cancelled) setDurationProbe(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (showTimer !== undefined) window.clearTimeout(showTimer);
+      unlisten?.();
+      setDurationProbe(null);
+    };
+  }, [sortMode, dataEpoch, view.version, view.ids.length, loadAll]);
 
   // 侧栏标签计数与单击筛选同一口径：父标签并入后代
   const tagGroups = useMemo(
@@ -741,6 +790,7 @@ export function useItems() {
     libraryTotal: viewMeta?.libraryTotal ?? 0,
     stats,
     dataEpoch,
+    durationProbe,
     loadItems,
     typeahead,
     loading,

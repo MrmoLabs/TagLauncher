@@ -1,5 +1,5 @@
 import { assert, test, run } from "./__testutil";
-import { TYPE_ICONS, TYPE_LABELS, TYPE_DETAILS, getTypeLabel, getTypeDetail, getFileSuffix, truncatePathMiddle } from "./itemUtils";
+import { TYPE_ICONS, TYPE_LABELS, TYPE_DETAILS, getTypeLabel, getTypeDetail, getFileSuffix, truncatePathMiddle, formatMediaDuration } from "./itemUtils";
 import type { ItemWithTags } from "../types";
 
 function item(type: string, name: string): ItemWithTags {
@@ -45,6 +45,17 @@ test("TYPE_ICONS 与 TYPE_LABELS：键集合一致，避免只在一处登记新
   const iconKeys = Object.keys(TYPE_ICONS).sort();
   const labelKeys = Object.keys(TYPE_LABELS).sort();
   assert.deepEqual(iconKeys, labelKeys);
+});
+
+test("formatMediaDuration：毫秒转 m:ss / h:mm:ss，无效值返回 null", () => {
+  assert.equal(formatMediaDuration(30_000), "0:30");
+  assert.equal(formatMediaDuration(90_000), "1:30");
+  assert.equal(formatMediaDuration(3_600_000), "1:00:00");
+  assert.equal(formatMediaDuration(10_176_000), "2:49:36");
+  assert.equal(formatMediaDuration(59_600), "1:00", "四舍五入到秒");
+  assert.equal(formatMediaDuration(null), null);
+  assert.equal(formatMediaDuration(0), null);
+  assert.equal(formatMediaDuration(Number.NaN), null);
 });
 
 // ── getFileSuffix ───────────────────────────────────────────────────────

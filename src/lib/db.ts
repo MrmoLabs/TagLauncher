@@ -563,6 +563,25 @@ export async function prepareVideoPreview(
   return invokeCmd("prepare_video_preview", { path, format, allowTranscode });
 }
 
+/** 批量探测视频时长的结果；running 表示已有一批在跑，本次直接跳过。 */
+export interface VideoDurationProbeReport {
+  candidates: number;
+  probed: number;
+  found: number;
+  running: boolean;
+}
+
+/** 视频时长探测进度事件：payload = { done, total }。 */
+export const VIDEO_DURATION_PROGRESS_EVENT = "video-duration-progress";
+
+/**
+ * 补齐当前视图内视频的时长（Shell 属性优先，ffprobe 兜底），写入库后视图可按时长排序。
+ * 探测期间后端发 `video-duration-progress` 事件（`{done,total}`）。
+ */
+export async function probeVideoDurations(ids: number[]): Promise<VideoDurationProbeReport> {
+  return invokeCmd("probe_video_durations", { ids });
+}
+
 // ---- 文件夹标签同步 ----
 
 export interface FolderTagSyncResult {

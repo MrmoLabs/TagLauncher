@@ -21,6 +21,8 @@ struct Item {
     is_missing: bool,
     fs_created_at: Option<i64>,
     fs_modified_at: Option<i64>,
+    #[serde(default)]
+    duration_ms: Option<i64>,
     hide_from_all: bool,
     alias: Option<String>,
     #[serde(rename = "tagIds")]
@@ -97,6 +99,7 @@ fn view_matches_ts_pipeline() {
             created_at: it.created_at.as_str().into(),
             fs_created_at: it.fs_created_at,
             fs_modified_at: it.fs_modified_at,
+            duration_ms: it.duration_ms,
             parent_key: parent_key_of(&it.path).into(),
             tag_ids: it.tag_ids.clone().into(),
         })

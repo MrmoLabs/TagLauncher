@@ -405,7 +405,7 @@ impl RebuildCache {
             let mut item_stmt = tx
                 .prepare_cached(
                     "SELECT id, name, path, type, alias, note, is_favorite, is_missing, hide_from_all, \
-                     created_at, last_used_at, fs_created_at, fs_modified_at, icon_path FROM items",
+                     created_at, last_used_at, fs_created_at, fs_modified_at, icon_path, duration_ms FROM items",
                 )
                 .map_err(|e| e.to_string())?;
             let mut it_stmt = tx
@@ -469,6 +469,9 @@ impl RebuildCache {
                 };
                 let Some(icon_path) = r.get_ref(13).ok().and_then(|v| v.as_str_or_null().ok())
                 else {
+                    continue;
+                };
+                let Ok(duration_ms) = r.get::<_, Option<i64>>(14) else {
                     continue;
                 };
 
@@ -693,6 +696,7 @@ impl RebuildCache {
                         created_at: created_arc,
                         fs_created_at,
                         fs_modified_at,
+                        duration_ms,
                         parent_key,
                         tag_ids: tag_ids_arc,
                     };
@@ -767,6 +771,7 @@ impl RebuildCache {
                         created_at: Arc::<str>::from(created_at),
                         fs_created_at,
                         fs_modified_at,
+                        duration_ms,
                         parent_key,
                         tag_ids: tag_ids_arc,
                     };
@@ -1127,6 +1132,7 @@ impl Snapshot {
                 note: own(&r.note),
                 fs_created_at: v.fs_created_at,
                 fs_modified_at: v.fs_modified_at,
+                duration_ms: v.duration_ms,
                 hide_from_all: v.hide_from_all,
                 alias: own(&r.alias),
             },

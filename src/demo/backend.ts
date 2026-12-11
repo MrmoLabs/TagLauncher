@@ -726,6 +726,9 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       };
     case "prepare_video_preview":
       throw new Error("演示模式不支持视频处理（需要本机 ffmpeg）");
+    case "probe_video_durations":
+      // 演示数据没有真实文件：直接报「无事可做」，前端不会进入探测进度
+      return { candidates: 0, probed: 0, found: 0, running: false };
     case "create_folder_in_cabinet": {
       const cabinet = requireCabinet(num(args.cabinetId));
       if (!cabinet.folder_path) throw new Error("该文件柜没有绑定磁盘文件夹，不能直接管理文件");

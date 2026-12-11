@@ -18,6 +18,8 @@ import type { ContextSelectionInfo } from "../components/ItemCard";
   /** 文件系统创建/修改时间（Unix 秒，UTC；取不到为 null） */
   fs_created_at?: number | null;
   fs_modified_at?: number | null;
+  /** 视频时长（毫秒）；非视频或未探测为 null/缺省。 */
+  duration_ms?: number | null;
   /** 默认不出现在 All 总览（递归导入的夹内文件 / 中间目录）。旧对象缺省为 false。 */
   hide_from_all?: boolean;
   /** 显示别名（F07）：只影响显示与搜索，磁盘名仍是 name；未设为 null。 */
