@@ -1,5 +1,5 @@
 import { assert, test, run } from "./__testutil";
-import { browseCrumbs, currentBrowseDir, isUnderDir, itemsInDir, normalizeDir, parentBrowseDir, parentDir } from "./cabinetBrowse";
+import { browseCrumbs, browseDirForFolderWithinRoot, currentBrowseDir, isUnderDir, itemsInDir, normalizeDir, parentBrowseDir, parentDir } from "./cabinetBrowse";
 
 const root = "D:\\Photos";
 const items = [
@@ -40,6 +40,36 @@ test("parentBrowseDir 逐级返回，根上返回 undefined", () => {
   assert.equal(parentBrowseDir(root, null), undefined);
   assert.equal(parentBrowseDir(root, "D:\\Photos\\2024"), null);
   assert.equal(parentBrowseDir(root, "D:\\Photos\\2024\\Trip"), "D:\\Photos\\2024");
+});
+
+test("browseDirForFolderWithinRoot：库内浏览点到子文件夹只下钻，不重新锚定根", () => {
+  // 在根之下 → 设置新的浏览目录（保留原根，面包屑才能累积）
+  assert.equal(
+    browseDirForFolderWithinRoot("D:\\Photos", { path: "D:\\Photos\\2024", type: "folder" }),
+    "D:\\Photos\\2024",
+  );
+  // 大小写/斜杠不敏感
+  assert.equal(
+    browseDirForFolderWithinRoot("D:\\Photos", { path: "d:/photos/2024/Trip", type: "folder" }),
+    "d:\\photos\\2024\\Trip",
+  );
+  // 不在根下、非文件夹、失效、未在浏览中 → 交给原有逻辑
+  assert.equal(
+    browseDirForFolderWithinRoot("D:\\Photos", { path: "D:\\Other\\x", type: "folder" }),
+    null,
+  );
+  assert.equal(
+    browseDirForFolderWithinRoot("D:\\Photos", { path: "D:\\Photos\\a.jpg", type: "image" }),
+    null,
+  );
+  assert.equal(
+    browseDirForFolderWithinRoot("D:\\Photos", { path: "D:\\Photos\\2024", type: "folder", is_missing: true }),
+    null,
+  );
+  assert.equal(
+    browseDirForFolderWithinRoot(null, { path: "D:\\Photos\\2024", type: "folder" }),
+    null,
+  );
 });
 
 test("browseCrumbs 从文件柜名起逐级列出", () => {

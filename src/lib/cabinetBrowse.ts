@@ -59,6 +59,21 @@ export function parentBrowseDir(root: string, cabinetDir: string | null): string
   return dirKey(parent) === dirKey(root) ? null : parent;
 }
 
+/**
+ * 库内浏览中点到「当前根之下的文件夹」时应下钻一层，而不是重新锚定新的根。
+ * 返回要设置的 browseDir；不适用（非文件夹 / 失效 / 不在当前根下）时返回 null。
+ *
+ * 不这样做时，每次进入子文件夹都会用该文件夹自身作为新根，面包屑永远只有
+ * 「全部项目 > 当前文件夹」一层，也没有可点的上级。
+ */
+export function browseDirForFolderWithinRoot(
+  currentRoot: string | null,
+  item: { path: string; type: string; is_missing?: boolean },
+): string | null {
+  if (!currentRoot || item.is_missing || item.type !== "folder") return null;
+  return isUnderDir(item.path, currentRoot) ? normalizeDir(item.path) : null;
+}
+
 export interface BrowseCrumb {
   label: string;
   /** 点击后要设置的 cabinetDir；null 为关联文件夹本身 */

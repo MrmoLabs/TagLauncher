@@ -46,7 +46,7 @@ import { useVersionCheck } from "./hooks/useVersionCheck";
 import { useStartupMaintenance } from "./hooks/useStartupMaintenance";
 import { useWorkspaceHotkeys } from "./hooks/useWorkspaceHotkeys";
 import { resetWorkspaceSearchInput } from "./lib/workspaceChrome";
-import { isUnderDir, parentBrowseDir } from "./lib/cabinetBrowse";
+import { browseDirForFolderWithinRoot, isUnderDir, parentBrowseDir } from "./lib/cabinetBrowse";
 import { orderByView } from "./lib/itemView";
 import { useLoadedItemState, useLoadedItems, useLoadedItemsState } from "./hooks/useLoadedItems";
 import { initModApi, notifySelectionChanged, onModWrite } from "./lib/modApi";
@@ -348,6 +348,23 @@ function App() {
         }
         state.setCabinetFlat(false);
         state.setCabinetDir(item.path);
+        setSelectedItemIds([]);
+        return;
+      }
+      // 已在库内目录浏览中：点到当前根之下的子文件夹 → 保持根不变，只下钻一层，
+      // 这样面包屑能累积多级、上级也可点（否则每次都会把该文件夹重设为新根）。
+      const withinRoot = item && state.selectedCabinetId === null
+        ? browseDirForFolderWithinRoot(state.libraryBrowseRoot, item)
+        : null;
+      if (withinRoot) {
+        if (state.searchQuery || state.searchInputValue) {
+          state.setSearchQuery("");
+          resetWorkspaceSearchInput();
+        }
+        if (state.selectedTagIds.length > 0 || state.excludedTagIds.length > 0) {
+          useAppStore.setState({ selectedTagIds: [], excludedTagIds: [] });
+        }
+        state.setLibraryBrowseDir(withinRoot);
         setSelectedItemIds([]);
         return;
       }
