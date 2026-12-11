@@ -1,7 +1,7 @@
 import { compareSortOrder } from "../lib/sidebarOrder";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Check, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import type { AddNewTagResult, ItemWithTags, Tag } from "../types";
 import { useEscapeKey } from "../hooks/useEscapeKey";
@@ -11,7 +11,7 @@ import { isImeKeyboardEvent, compareNames } from "../lib/itemQuery";
 import { tagFilterPlaceholder } from "../lib/itemActionCopy";
 import { showToast } from "../lib/toast";
 import { DialogHeader } from "./DialogHeader";
-import { flattenTagTree, type TagTreeRow } from "../lib/tagTree";
+import { flattenTagTree, filterCollapsedTagRows, type TagTreeRow } from "../lib/tagTree";
 import { useAppStore } from "../stores/appStore";
 import { matchesNameQuery } from "../lib/nameMatch";
 import { ensurePinyin, getPinyinFn } from "../lib/pinyinProvider";
@@ -23,7 +23,7 @@ import { getRecentTagIds, rememberRecentTags } from "../lib/recentTags";
 
 // 大规模标签库虚拟滚动启用阈值（小列表及无真实视口高度的测试环境保持直接渲染）
 const VIRTUAL_TAG_THRESHOLD = 100;
-const TAG_ROW_HEIGHT = 38;
+const TAG_ROW_HEIGHT = 34;
 
 interface ItemTagsEditorProps {
   item: ItemWithTags;
@@ -37,12 +37,16 @@ interface ItemTagsEditorProps {
 
 interface TagOptionRowProps {
   tag: Tag;
-  depth: 0 | 1 | 2;
+  depth: number;
   index: number;
+  hasChildren: boolean;
+  collapsed: boolean;
   selected: boolean;
   disabled: boolean;
   active?: boolean;
   onToggle: (id: number) => void;
+  onToggleCollapse: (pathKey: string) => void;
+  pathKey: string;
   onHover?: (index: number) => void;
 }
 
@@ -50,39 +54,76 @@ const TagOptionRow = memo(function TagOptionRow({
   tag,
   depth,
   index,
+  hasChildren,
+  collapsed,
   selected,
   disabled,
   active = false,
   onToggle,
+  onToggleCollapse,
+  pathKey,
   onHover,
 }: TagOptionRowProps) {
+  // 极深层级只做有限缩进，避免窄窗把标签名挤没
+  const visualDepth = Math.min(depth, 10);
   return (
-    <button
-      type="button"
-      onClick={() => onToggle(tag.id)}
-      onMouseEnter={() => onHover?.(index)}
-      disabled={disabled}
-      role="checkbox"
-      aria-checked={selected}
-      aria-label={tag.name}
-      title={selected ? `取消选择「${tag.name}」` : `选择「${tag.name}」`}
-      className={`flex min-h-9 w-full items-center gap-2.5 rounded-[var(--radius-sm)] pr-3 text-left text-[length:calc(13px*var(--ui-font-scale,1))] transition-colors ${selected
-        ? "bg-[var(--accent-primary-bg-light)] font-medium text-[var(--text-primary)]"
-        : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"} ${active ? "ring-1 ring-inset ring-[var(--accent-primary)]" : ""}`}
-      style={{
-        paddingLeft: `${12 + depth * 18}px`,
-      }}
+    <div
+      data-tag-depth={depth}
+      className={`relative flex min-h-8 items-stretch rounded-[var(--radius-sm)] ${active ? "ring-1 ring-inset ring-[var(--accent-primary)]" : ""}`}
+      style={{ paddingLeft: `${visualDepth * 18}px` }}
     >
-      <span aria-hidden="true" className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border ${selected ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--text-invert)]" : "border-[var(--border-strong)]"}`}>
-        {selected && <Check size={11} strokeWidth={2.5} />}
+      {/* 层级引导线：每级一条，连续跨行形成树状结构 */}
+      {Array.from({ length: visualDepth }, (_, level) => (
+        <span
+          key={level}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 w-px bg-[var(--border-subtle)]"
+          style={{ left: `${level * 18 + 9}px` }}
+        />
+      ))}
+      <span className="flex w-5 shrink-0 items-center justify-center">
+        {hasChildren ? (
+          <button
+            type="button"
+            aria-label={`${collapsed ? "展开" : "折叠"} ${tag.name} 的下级标签`}
+            aria-expanded={!collapsed}
+            disabled={disabled}
+            onClick={() => onToggleCollapse(pathKey)}
+            className="flex h-6 w-5 items-center justify-center rounded-[3px] text-[var(--text-faint)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
+          >
+            {collapsed
+              ? <ChevronRight aria-hidden="true" size={13} strokeWidth={2} />
+              : <ChevronDown aria-hidden="true" size={13} strokeWidth={2} />}
+          </button>
+        ) : null}
       </span>
-      <span className="tag-pill min-w-0 truncate px-2 py-0.5" style={{ "--tag-color": tag.color } as CSSProperties} title={tag.name}>{tag.name}</span>
-      {selected && (
-        <span className="ml-auto shrink-0 text-[length:calc(10px*var(--ui-font-scale,1))] font-medium text-[var(--accent-primary)]">
-          已选
+      <button
+        type="button"
+        onClick={() => onToggle(tag.id)}
+        onMouseEnter={() => onHover?.(index)}
+        disabled={disabled}
+        role="checkbox"
+        aria-checked={selected}
+        aria-label={tag.name}
+        title={selected ? `取消选择「${tag.name}」` : `选择「${tag.name}」`}
+        className={`flex min-h-8 min-w-0 flex-1 items-center gap-2.5 rounded-[var(--radius-sm)] px-2 text-left text-[length:calc(13px*var(--ui-font-scale,1))] transition-colors ${selected
+          ? "bg-[var(--accent-primary-bg-light)] font-medium text-[var(--text-primary)]"
+          : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"}`}
+      >
+        <span aria-hidden="true" className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border ${selected ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--text-invert)]" : "border-[var(--border-strong)]"}`}>
+          {selected && <Check size={11} strokeWidth={2.5} />}
         </span>
-      )}
-    </button>
+        <span className="tag-pill min-w-0 truncate px-2 py-0.5" style={{ "--tag-color": tag.color } as CSSProperties} title={tag.name}>{tag.name}</span>
+        {collapsed && hasChildren && (
+          <span className="shrink-0 text-[length:calc(10px*var(--ui-font-scale,1))] text-[var(--text-faint)]">已折叠</span>
+        )}
+        {selected && (
+          <span className="ml-auto shrink-0 text-[length:calc(10px*var(--ui-font-scale,1))] font-medium text-[var(--accent-primary)]">
+            已选
+          </span>
+        )}
+      </button>
+    </div>
   );
 });
 
@@ -103,6 +144,8 @@ export function ItemTagsEditor({ item, tags, onSave, onAddNewTag, onRecycleNewTa
   const [activeIndex, setActiveIndex] = useState(0);
   // 最近使用的标签：标签多时先把常用几个放到最上面
   const [recentIds] = useState<number[]>(() => getRecentTagIds());
+  // 树状折叠：默认全展开；过滤时忽略折叠，保证搜索能命中全部标签
+  const [collapsedPaths, setCollapsedPaths] = useState<Set<string>>(() => new Set());
   // 转全局只对当时的「当前层 + 过滤词」有效（见 scopeSearchKey）
   const [searchGlobalKey, setSearchGlobalKey] = useState<string | null>(null);
   const [pinyinReady, setPinyinReady] = useState(() => getPinyinFn() !== null);
@@ -138,7 +181,6 @@ export function ItemTagsEditor({ item, tags, onSave, onAddNewTag, onRecycleNewTa
   // 仅记录本次会话中通过 quick-create 实际新建的标签 id（复用同名已有标签或外部并发新增的标签绝不计入）
   const createdTagIdsRef = useRef<number[]>([]);
   const trapRef = useFocusTrap<HTMLDivElement>({ active: true });
-  const listScrollRef = useRef<HTMLDivElement>(null);
 
   const handleClose = () => {
     if (saving || creating) return;
@@ -229,20 +271,40 @@ export function ItemTagsEditor({ item, tags, onSave, onAddNewTag, onRecycleNewTa
 
   const tagById = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  // 打标器保留完整树深；行缩进随层级增加（侧栏仍按 2 级视觉约定）
   const tagRows = useMemo(
-    () => flattenTagTree(tags, tagRelations, compareEditorTags, { uniqueIds: true }),
+    () => flattenTagTree(tags, tagRelations, compareEditorTags, { uniqueIds: true, maxDepth: 64 }),
     [tags, tagRelations],
   );
+  const expandablePaths = useMemo(
+    () => tagRows.filter((row) => row.hasChildren).map((row) => row.pathKey),
+    [tagRows],
+  );
+  const toggleCollapse = useCallback((pathKey: string) => {
+    setCollapsedPaths((prev) => {
+      const next = new Set(prev);
+      if (next.has(pathKey)) next.delete(pathKey);
+      else next.add(pathKey);
+      return next;
+    });
+  }, []);
+  const collapseAll = useCallback(() => setCollapsedPaths(new Set(expandablePaths)), [expandablePaths]);
+  const expandAll = useCallback(() => setCollapsedPaths(new Set()), []);
 
   const tagQuery = appliedTagFilter.trim().toLowerCase();
   const searchKey = scopeSearchKey(scopeIds, tagQuery);
   const searchGlobal = searchGlobalKey === searchKey;
   const setSearchGlobal = (global: boolean) => setSearchGlobalKey(global ? searchKey : null);
 
+  // 无过滤词时按折叠状态裁剪；有过滤词时展开全部，保证能搜到被折叠的子标签
+  const treeRows = useMemo(
+    () => (tagQuery ? tagRows : filterCollapsedTagRows(tagRows, collapsedPaths)),
+    [tagRows, tagQuery, collapsedPaths],
+  );
   const tagSearch = useMemo(
     () =>
       scopedTagSearch(
-        tagRows,
+        treeRows,
         tagRelations,
         scopeIds,
         tagQuery,
@@ -250,7 +312,7 @@ export function ItemTagsEditor({ item, tags, onSave, onAddNewTag, onRecycleNewTa
         searchGlobal,
         true,
       ),
-    [tagRows, tagRelations, scopeIds, tagQuery, pinyinReady, searchGlobal],
+    [treeRows, tagRelations, scopeIds, tagQuery, pinyinReady, searchGlobal],
   );
   const visibleTagRows = tagSearch.rows;
   const scopeLabel = useMemo(
@@ -267,31 +329,70 @@ export function ItemTagsEditor({ item, tags, onSave, onAddNewTag, onRecycleNewTa
   );
   const disabled = saving || creating;
 
-  const virtualizer = useVirtualizer({
-    count: visibleTagRows.length,
-    getScrollElement: () => listScrollRef.current,
+  // 宽屏双列：按「根标签子树」整段分到两列，树结构不会被从中间切断。
+  // 搜索时保持单列（命中项少，单列阅读顺序更自然）。
+  const columns = useMemo(() => {
+    if (tagQuery || visibleTagRows.length < 18) return [visibleTagRows, [] as TagTreeRow<Tag>[]];
+    const segments: TagTreeRow<Tag>[][] = [];
+    for (const row of visibleTagRows) {
+      if (row.depth === 0 || segments.length === 0) segments.push([]);
+      segments[segments.length - 1].push(row);
+    }
+    if (segments.length < 2) return [visibleTagRows, [] as TagTreeRow<Tag>[]];
+    // 顺序切分（不交替）：左列排满前半再排右列，素材编号等顺序在列内保持连续
+    const half = Math.ceil(visibleTagRows.length / 2);
+    const left: TagTreeRow<Tag>[] = [];
+    const right: TagTreeRow<Tag>[] = [];
+    for (const segment of segments) {
+      if (left.length < half) left.push(...segment);
+      else right.push(...segment);
+    }
+    // 一列明显过空时退回单列，避免左长右短
+    if (left.length < 6 || right.length < 6) return [visibleTagRows, [] as TagTreeRow<Tag>[]];
+    return [left, right];
+  }, [visibleTagRows, tagQuery]);
+
+  const colRef0 = useRef<HTMLDivElement>(null);
+  const colRef1 = useRef<HTMLDivElement>(null);
+  const virtualizer0 = useVirtualizer({
+    count: columns[0].length,
+    getScrollElement: () => colRef0.current,
     estimateSize: () => TAG_ROW_HEIGHT,
-    overscan: 10,
+    overscan: 12,
   });
-  const virtualItems = visibleTagRows.length > VIRTUAL_TAG_THRESHOLD ? virtualizer.getVirtualItems() : [];
-  const useVirtual = visibleTagRows.length > VIRTUAL_TAG_THRESHOLD && virtualItems.length > 0;
+  const virtualizer1 = useVirtualizer({
+    count: columns[1].length,
+    getScrollElement: () => colRef1.current,
+    estimateSize: () => TAG_ROW_HEIGHT,
+    overscan: 12,
+  });
+  const virtual0 = columns[0].length > VIRTUAL_TAG_THRESHOLD ? virtualizer0.getVirtualItems() : [];
+  const virtual1 = columns[1].length > VIRTUAL_TAG_THRESHOLD ? virtualizer1.getVirtualItems() : [];
+  const useVirtual0 = columns[0].length > VIRTUAL_TAG_THRESHOLD && virtual0.length > 0;
+  const useVirtual1 = columns[1].length > VIRTUAL_TAG_THRESHOLD && virtual1.length > 0;
+  const twoColumns = columns[1].length > 0;
 
   // 过滤词/结果变化后回到第一行，避免高亮停在已不存在的行上
   useEffect(() => {
     setActiveIndex(0);
   }, [appliedTagFilter, visibleTagRows.length]);
 
-  // 让键盘高亮行始终可见（虚拟列表走 scrollToIndex）
+  // 让键盘高亮行始终可见（虚拟列表走各自列的 scrollToIndex）
   useEffect(() => {
     if (visibleTagRows.length === 0) return;
     const index = Math.min(activeIndex, visibleTagRows.length - 1);
+    const inRight = index >= columns[0].length;
+    const local = inRight ? index - columns[0].length : index;
+    const virt = inRight ? virtualizer1 : virtualizer0;
+    const useVirtual = inRight ? useVirtual1 : useVirtual0;
     if (useVirtual) {
-      virtualizer.scrollToIndex(index, { align: "auto" });
+      virt.scrollToIndex(local, { align: "auto" });
       return;
     }
-    const row = listScrollRef.current?.querySelector<HTMLElement>(`[data-tag-row-index="${index}"]`);
+    const container = inRight ? colRef1.current : colRef0.current;
+    const row = container?.querySelector<HTMLElement>(`[data-tag-row-local="${local}"]`);
     if (row && typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "nearest" });
-  }, [activeIndex, visibleTagRows.length, useVirtual, virtualizer]);
+  }, [activeIndex, visibleTagRows.length, columns, useVirtual0, useVirtual1, virtualizer0, virtualizer1]);
 
   const handleListKeyDown = (event: React.KeyboardEvent) => {
     if (visibleTagRows.length === 0) return;
@@ -323,7 +424,7 @@ export function ItemTagsEditor({ item, tags, onSave, onAddNewTag, onRecycleNewTa
     >
       <div
         ref={trapRef}
-        className="modal-surface dialog-panel w-[560px] max-w-[calc(100vw-2rem)]"
+        className="modal-surface dialog-panel h-[calc(100dvh-var(--titlebar-height)-32px)] w-[min(880px,calc(100vw-2rem))] max-w-[calc(100vw-2rem)]"
         role="dialog"
         aria-modal="true"
         aria-label="管理项目标签"
@@ -331,8 +432,8 @@ export function ItemTagsEditor({ item, tags, onSave, onAddNewTag, onRecycleNewTa
       >
         <DialogHeader title={`${item.name}的标签`} onClose={handleClose} disabled={disabled} />
 
-        <div className="dialog-body">
-        <section aria-label="已有标签" onKeyDown={handleListKeyDown}>
+        <div className="dialog-body flex min-h-0 flex-1 flex-col" style={{ overflow: "hidden", padding: "14px 16px" }}>
+        <section aria-label="已有标签" className="flex min-h-0 flex-1 flex-col" onKeyDown={handleListKeyDown}>
           {tags.length > 0 && (
             <input
               type="search"
@@ -350,14 +451,14 @@ export function ItemTagsEditor({ item, tags, onSave, onAddNewTag, onRecycleNewTa
                   setSearchGlobal(true);
                 }
               }}
-              className="mb-2 w-full rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-placeholder)]"
+              className="mb-2 w-full shrink-0 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-placeholder)]"
             />
           )}
           {tagSearch.scope !== "all" && (
             <TagScopeNotice scope={tagSearch.scope} scopeLabel={scopeLabel} subtreeCount={tagSearch.subtreeCount}
               globalCount={tagSearch.globalCount} onGlobal={() => setSearchGlobal(true)} onSubtree={() => setSearchGlobal(false)} />
           )}
-          <div className="mb-2 flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
+          <div className="mb-2 flex shrink-0 items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
             <span className="flex items-center gap-2">
               已选 {selectedIds.length} 个标签
               {selectedIds.length > 0 && (
@@ -371,12 +472,31 @@ export function ItemTagsEditor({ item, tags, onSave, onAddNewTag, onRecycleNewTa
                 </button>
               )}
             </span>
-            <span className="text-[length:calc(11px*var(--ui-font-scale,1))] text-[var(--text-faint)]">↑↓ 移动 · Enter 勾选</span>
+            {expandablePaths.length > 0 && (
+              <span className="flex items-center gap-2 text-[length:calc(11px*var(--ui-font-scale,1))] text-[var(--text-faint)]">
+                <button
+                  type="button"
+                  disabled={disabled || collapsedPaths.size === 0}
+                  onClick={expandAll}
+                  className="underline-offset-2 hover:text-[var(--text-primary)] hover:underline disabled:opacity-40"
+                >
+                  全部展开
+                </button>
+                <button
+                  type="button"
+                  disabled={disabled || collapsedPaths.size === expandablePaths.length}
+                  onClick={collapseAll}
+                  className="underline-offset-2 hover:text-[var(--text-primary)] hover:underline disabled:opacity-40"
+                >
+                  全部折叠
+                </button>
+              </span>
+            )}
           </div>
           {selectedIds.length > 0 && (
-            <div className="mb-4 flex max-h-24 flex-wrap gap-1.5 overflow-y-auto" aria-label="已选标签">
+            <div className="mb-3 flex shrink-0 flex-nowrap gap-1.5 overflow-x-auto pb-1" aria-label="已选标签">
               {selectedTags.map((tag) => (
-                <button key={tag.id} type="button" className="tag-pill gap-1.5 px-2 py-1 text-[length:calc(12px*var(--ui-font-scale,1))]" style={{ "--tag-color": tag.color } as CSSProperties}
+                <button key={tag.id} type="button" className="tag-pill shrink-0 gap-1.5 px-2 py-1 text-[length:calc(12px*var(--ui-font-scale,1))]" style={{ "--tag-color": tag.color } as CSSProperties}
                   disabled={disabled} onClick={() => toggleTag(tag.id)} aria-label={`移除已选标签「${tag.name}」`}>
                   {tag.name}<X size={12} aria-hidden="true" />
                 </button>
@@ -385,9 +505,9 @@ export function ItemTagsEditor({ item, tags, onSave, onAddNewTag, onRecycleNewTa
           )}
 
           {recentTags.length > 0 && (
-            <div className="mb-4" aria-label="最近使用的标签">
+            <div className="mb-3 shrink-0" aria-label="最近使用的标签">
               <p className="mb-1 text-[length:calc(11px*var(--ui-font-scale,1))] text-[var(--text-faint)]">最近使用</p>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-nowrap gap-1.5 overflow-x-auto pb-1">
                 {recentTags.map((tag) => {
                   const active = selectedIdSet.has(tag.id);
                   return (
@@ -398,7 +518,7 @@ export function ItemTagsEditor({ item, tags, onSave, onAddNewTag, onRecycleNewTa
                       aria-pressed={active}
                       title={active ? `取消选择「${tag.name}」` : `选择「${tag.name}」`}
                       onClick={() => toggleTag(tag.id)}
-                      className={`tag-pill inline-flex items-center gap-1 px-2 py-1 text-[length:calc(12px*var(--ui-font-scale,1))] ${active ? "ring-1 ring-[var(--accent-primary)]" : ""}`}
+                      className={`tag-pill inline-flex shrink-0 items-center gap-1 px-2 py-1 text-[length:calc(12px*var(--ui-font-scale,1))] ${active ? "ring-1 ring-[var(--accent-primary)]" : ""}`}
                       style={{ "--tag-color": tag.color } as CSSProperties}
                     >
                       {active && <Check size={11} strokeWidth={2.5} aria-hidden="true" />}
@@ -411,7 +531,7 @@ export function ItemTagsEditor({ item, tags, onSave, onAddNewTag, onRecycleNewTa
           )}
 
           {isFolder && descendantCount != null && descendantCount > 0 && (
-            <label className="mb-3 flex cursor-pointer items-start gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-hover)] px-2.5 py-2 text-[length:calc(12px*var(--ui-font-scale,1))] leading-5 text-[var(--text-secondary)]">
+            <label className="mb-3 flex shrink-0 cursor-pointer items-start gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-hover)] px-2.5 py-2 text-[length:calc(12px*var(--ui-font-scale,1))] leading-5 text-[var(--text-secondary)]">
               <input
                 type="checkbox"
                 className="mt-1 h-3.5 w-3.5 shrink-0 accent-[var(--accent-primary)]"
@@ -433,53 +553,83 @@ export function ItemTagsEditor({ item, tags, onSave, onAddNewTag, onRecycleNewTa
           ) : visibleTagRows.length === 0 ? (
             <p className="py-6 text-center text-sm text-[var(--text-muted)]">无匹配标签</p>
           ) : (
-            <div ref={listScrollRef} className="max-h-[min(46vh,420px)] space-y-0.5 overflow-y-auto pr-1" role="group" aria-label="按层级排列的标签">
-              {useVirtual ? (
-                <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
-                  {virtualItems.map((vRow) => {
-                    const row: TagTreeRow<Tag> = visibleTagRows[vRow.index];
-                    return (
-                      <div
-                        key={row.tag.id}
-                        data-tag-row-index={vRow.index}
-                        className="absolute inset-x-0 top-0"
-                        style={{ height: TAG_ROW_HEIGHT, transform: `translateY(${vRow.start}px)` }}
-                      >
-                        <TagOptionRow
-                          tag={row.tag}
-                          depth={row.depth}
-                          index={vRow.index}
-                          selected={selectedIdSet.has(row.tag.id)}
-                          active={vRow.index === activeIndex}
-                          disabled={disabled}
-                          onToggle={toggleTag}
-                          onHover={setActiveIndex}
-                        />
+            <div
+              className={`grid min-h-0 flex-1 gap-x-6 ${twoColumns ? "grid-cols-2" : "grid-cols-1"}`}
+              role="group"
+              aria-label="按层级排列的标签"
+            >
+              {columns.map((rows, columnIndex) => {
+                if (rows.length === 0) return null;
+                const isRight = columnIndex === 1;
+                const offset = isRight ? columns[0].length : 0;
+                const useVirtual = isRight ? useVirtual1 : useVirtual0;
+                const virtualRows = isRight ? virtual1 : virtual0;
+                const virt = isRight ? virtualizer1 : virtualizer0;
+                return (
+                  <div
+                    key={columnIndex}
+                    ref={isRight ? colRef1 : colRef0}
+                    data-tag-column={columnIndex}
+                    className="min-h-0 overflow-y-auto pr-1 [scrollbar-gutter:stable]"
+                  >
+                    {useVirtual ? (
+                      <div className="relative w-full" style={{ height: virt.getTotalSize() }}>
+                        {virtualRows.map((vRow) => {
+                          const row: TagTreeRow<Tag> = rows[vRow.index];
+                          return (
+                            <div
+                              key={row.pathKey}
+                              data-tag-row-index={offset + vRow.index}
+                              data-tag-row-local={vRow.index}
+                              className="absolute inset-x-0 top-0"
+                              style={{ height: TAG_ROW_HEIGHT, transform: `translateY(${vRow.start}px)` }}
+                            >
+                              <TagOptionRow
+                                tag={row.tag}
+                                depth={row.depth}
+                                index={offset + vRow.index}
+                                hasChildren={row.hasChildren}
+                                collapsed={collapsedPaths.has(row.pathKey)}
+                                pathKey={row.pathKey}
+                                selected={selectedIdSet.has(row.tag.id)}
+                                active={offset + vRow.index === activeIndex}
+                                disabled={disabled}
+                                onToggle={toggleTag}
+                                onToggleCollapse={toggleCollapse}
+                                onHover={setActiveIndex}
+                              />
+                            </div>
+                          );
+                        })}
                       </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                visibleTagRows.map((row, index) => (
-                  <div key={row.tag.id} data-tag-row-index={index}>
-                    <TagOptionRow
-                      tag={row.tag}
-                      depth={row.depth}
-                      index={index}
-                      selected={selectedIdSet.has(row.tag.id)}
-                      active={index === activeIndex}
-                      disabled={disabled}
-                      onToggle={toggleTag}
-                      onHover={setActiveIndex}
-                    />
+                    ) : (
+                      rows.map((row, localIndex) => (
+                        <div key={row.pathKey} data-tag-row-index={offset + localIndex} data-tag-row-local={localIndex} className="py-px">
+                          <TagOptionRow
+                            tag={row.tag}
+                            depth={row.depth}
+                            index={offset + localIndex}
+                            hasChildren={row.hasChildren}
+                            collapsed={collapsedPaths.has(row.pathKey)}
+                            pathKey={row.pathKey}
+                            selected={selectedIdSet.has(row.tag.id)}
+                            active={offset + localIndex === activeIndex}
+                            disabled={disabled}
+                            onToggle={toggleTag}
+                            onToggleCollapse={toggleCollapse}
+                            onHover={setActiveIndex}
+                          />
+                        </div>
+                      ))
+                    )}
                   </div>
-                ))
-              )}
+                );
+              })}
             </div>
           )}
         </section>
 
-        <section className="mt-5 border-t border-[var(--border-subtle)] pt-4" aria-label="新建标签">
+        <section className="mt-3 shrink-0 border-t border-[var(--border-subtle)] pt-3" aria-label="新建标签">
           <h3 className="sr-only">新建标签</h3>
           <div className="flex gap-2">
             <input

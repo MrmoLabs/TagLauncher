@@ -12,7 +12,8 @@ import { buildChildrenMap, buildParentsMap } from "./tagGraph";
 
 export interface TagTreeRow<T extends { id: number }> {
   tag: T;
-  depth: 0 | 1 | 2;
+  /** 缩进层级（打标器保留完整层级；侧栏默认封顶 2 级） */
+  depth: number;
   hasChildren: boolean;
   /** 本行所在的父标签；根为 null */
   parentId: number | null;
@@ -26,6 +27,11 @@ export interface FlattenTagTreeOptions {
    * false（默认）：多父按路径重复列出，供侧栏。
    */
   uniqueIds?: boolean;
+  /**
+   * 最大缩进层级：默认 2（侧栏视觉约定）。打标器传更大的值可保留完整树深，
+   * 超过上限的后代压到该层，不再继续缩进。
+   */
+  maxDepth?: number;
 }
 
 /**
@@ -41,6 +47,7 @@ export function flattenTagTree<T extends { id: number }>(
   if (tags.length === 0) return [];
 
   const uniqueIds = options.uniqueIds === true;
+  const maxDepth = Math.max(0, options.maxDepth ?? 2);
   const byId = new Map<number, T>();
   for (let i = 0; i < tags.length; i++) {
     const tag = tags[i];
@@ -120,7 +127,7 @@ export function flattenTagTree<T extends { id: number }>(
   const activePath = new Set<number>();
   const rows: TagTreeRow<T>[] = [];
 
-  const walk = (tag: T, depth: 0 | 1 | 2, parentId: number | null, prefix: string): void => {
+  const walk = (tag: T, depth: number, parentId: number | null, prefix: string): void => {
     if (activePath.has(tag.id)) return;
     if (uniqueIds && visitedIds.has(tag.id)) return;
     const pathKey = prefix === "" ? String(tag.id) : `${prefix}/${tag.id}`;
@@ -130,7 +137,7 @@ export function flattenTagTree<T extends { id: number }>(
     rows.push({ tag, depth, hasChildren: children.length > 0, parentId, pathKey });
     if (children.length === 0) return;
 
-    const nextDepth: 0 | 1 | 2 = depth === 0 ? 1 : 2;
+    const nextDepth = depth < maxDepth ? depth + 1 : depth;
     activePath.add(tag.id);
     for (let i = 0; i < children.length; i++) {
       walk(children[i], nextDepth, tag.id, pathKey);

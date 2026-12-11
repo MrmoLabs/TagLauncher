@@ -101,7 +101,7 @@ const ACTIVE_CABINET_STYLE = {
 
 interface SidebarTagRowProps {
   tag: Tag;
-  depth: 0 | 1 | 2;
+  depth: number;
   hasChildren: boolean;
   parentId: number | null;
   pathKey: string;

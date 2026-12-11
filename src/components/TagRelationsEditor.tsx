@@ -36,7 +36,7 @@ const compareRelationTags = (a: Tag, b: Tag) => compareSortOrder(a, b) || compar
 
 interface RelationNavRowProps {
   tag: Tag;
-  depth: 0 | 1 | 2;
+  depth: number;
   active: boolean;
   activeRef?: React.Ref<HTMLButtonElement>;
   onSelect: (id: number) => void;

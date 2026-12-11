@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { TagEditor } from "./TagEditor";
 import { ItemTagsEditor } from "./ItemTagsEditor";
+import { useAppStore } from "../stores/appStore";
 import type { ItemWithTags } from "../types";
 
 describe("分类编辑器状态", () => {
@@ -132,5 +133,47 @@ describe("分类编辑器状态", () => {
     await userEvent.click(screen.getByRole("button", { name: "取消", exact: true }));
     expect(recycle).toHaveBeenCalledWith([20]);
     expect(close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("单项标签编辑器的树状结构", () => {
+  const item: ItemWithTags = { id: 1, name: "文件", path: "D:/file.txt", type: "exe", created_at: "2026-01-01", is_favorite: false, tags: [] };
+  const tags = [
+    { id: 1, name: "一级", color: "#3b82f6" },
+    { id: 2, name: "二级", color: "#22c55e" },
+    { id: 3, name: "三级", color: "#f59e0b" },
+    { id: 4, name: "四级", color: "#ef4444" },
+  ];
+
+  afterEach(() => useAppStore.setState({ tagRelations: [] }));
+
+  it("保留完整树深（不止两级缩进），并可折叠/展开父节点", async () => {
+    const user = userEvent.setup();
+    useAppStore.setState({
+      tagRelations: [
+        { parentId: 1, childId: 2 },
+        { parentId: 2, childId: 3 },
+        { parentId: 3, childId: 4 },
+      ],
+    });
+    render(<ItemTagsEditor item={item} tags={tags} onSave={vi.fn()} onAddNewTag={vi.fn(async () => [])} onClose={vi.fn()} />);
+
+    const leaf = screen.getByRole("checkbox", { name: "四级" });
+    expect(leaf.closest("[data-tag-depth]")).toHaveAttribute("data-tag-depth", "3");
+
+    // 折叠二级：三级与四级一起隐藏
+    await user.click(screen.getByRole("button", { name: /折叠 二级/ }));
+    expect(screen.queryByRole("checkbox", { name: "三级" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "四级" })).not.toBeInTheDocument();
+
+    // 展开二级：层级恢复
+    await user.click(screen.getByRole("button", { name: /展开 二级/ }));
+    expect(screen.getByRole("checkbox", { name: "四级" })).toBeInTheDocument();
+
+    // 全部折叠只保留根，全部展开恢复
+    await user.click(screen.getByRole("button", { name: "全部折叠" }));
+    expect(screen.queryByRole("checkbox", { name: "二级" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "全部展开" }));
+    expect(screen.getByRole("checkbox", { name: "四级" })).toBeInTheDocument();
   });
 });
