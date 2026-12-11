@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { itemDisplayName, itemNameTitle } from "../lib/itemDisplay";
 import { createPortal } from "react-dom";
-import { Copy, FolderOpen, Play, ScanSearch, StickyNote, TriangleAlert, X } from "lucide-react";
+import { Copy, FolderOpen, Play, ScanSearch, StickyNote, Tags, TriangleAlert, X } from "lucide-react";
 import { useEscapeKey } from "../hooks/useEscapeKey";
 import { useFocusTrap } from "../hooks/useFocusTrap";
 import { useItemVisual } from "../hooks/useItemVisual";
@@ -32,9 +32,10 @@ export function QuickPreview({ item: loadedItem, gone, onLaunch, onAddItems }: Q
   const setPreviewItemId = useAppStore((state) => state.setPreviewItemId);
   const setSelectedTagIds = useAppStore((state) => state.setSelectedTagIds);
   const noteEditorOpen = useAppStore((state) => state.noteEditorItemId !== null);
+  const tagEditorOpen = useAppStore((state) => state.tagEditorItemId !== null);
   const item = previewItemId != null && loadedItem?.id === previewItemId ? loadedItem : null;
-  // 备注弹窗叠在预览之上时交出焦点陷阱，避免两层陷阱争抢 Tab 焦点
-  const trapRef = useFocusTrap<HTMLDivElement>({ active: item !== null && !noteEditorOpen });
+  // 备注/标签弹窗叠在预览之上时交出焦点陷阱，避免两层陷阱争抢 Tab 焦点
+  const trapRef = useFocusTrap<HTMLDivElement>({ active: item !== null && !noteEditorOpen && !tagEditorOpen });
 
   useEscapeKey(() => setPreviewItemId(null), item !== null);
 
@@ -141,6 +142,15 @@ export function QuickPreview({ item: loadedItem, gone, onLaunch, onAddItems }: Q
         <footer className="flex min-h-[56px] flex-wrap items-center justify-between gap-2 border-t border-[var(--line-hairline)] bg-[var(--bg-surface)] px-4 py-2.5 sm:px-5">
           <p className="flex items-center gap-2 text-[length:calc(13px*var(--ui-font-scale,1))] text-[var(--text-faint)]"><span className="status-led" aria-hidden="true" />本地预览</p>
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              className="action-button"
+              title="添加或移除这个对象的标签"
+              onClick={() => useAppStore.getState().setTagEditorItemId(item.id)}
+            >
+              <Tags aria-hidden="true" size={15} strokeWidth={1.8} />
+              编辑标签
+            </button>
             <button type="button" className="action-button" onClick={() => void copyText(item.path, "已复制路径")}>
               <Copy aria-hidden="true" size={15} strokeWidth={1.8} />
               复制路径

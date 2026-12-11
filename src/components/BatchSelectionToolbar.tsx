@@ -41,8 +41,8 @@ export function BatchSelectionToolbar({
   selectedItems,
   cabinets,
   canRemoveFromCabinet,
-  onAddTag,
-  onRemoveTag,
+  onAddTags,
+  onRemoveTags,
   onAddToCabinet,
   onRemoveFromCabinet,
   onRemoveFromApp,
@@ -64,8 +64,10 @@ export function BatchSelectionToolbar({
   selectedItems: TaggableItem[];
   cabinets: Array<{ id: number; name: string; color: string; folder_path?: string | null; parent_id?: number | null }>;
   canRemoveFromCabinet: boolean;
-  onAddTag: (tagId: number) => Promise<void>;
-  onRemoveTag: (tagId: number) => Promise<void>;
+  /** 一次加入多个标签（单次事务；已拥有的对象不重复写入） */
+  onAddTags: (tagIds: number[]) => Promise<void>;
+  /** 一次移除多个标签（单次事务） */
+  onRemoveTags: (tagIds: number[]) => Promise<void>;
   onAddToCabinet: (cabinetId: number) => Promise<void>;
   onRemoveFromCabinet: () => Promise<void>;
   onRemoveFromApp: () => Promise<void>;
@@ -184,12 +186,13 @@ export function BatchSelectionToolbar({
           onClick={() => setOpenMenu(openMenu === "add-tag" ? null : "add-tag")}
         >
           <TagOwnershipMenu
+            mode="add"
             tags={tags}
             selectedCount={selectedCount}
             selectedItems={selectedItems}
             showTargetHint
             emptyText="暂无标签"
-            onPick={(tagId) => runAction(() => onAddTag(tagId))}
+            onApply={(tagIds) => runAction(() => onAddTags(tagIds))}
           />
         </ToolbarMenuButton>
 
@@ -201,11 +204,12 @@ export function BatchSelectionToolbar({
           onClick={() => setOpenMenu(openMenu === "remove-tag" ? null : "remove-tag")}
         >
           <TagOwnershipMenu
+            mode="remove"
             tags={removableTags}
             selectedCount={selectedCount}
             selectedItems={selectedItems}
             emptyText="选中对象没有可移除标签"
-            onPick={(tagId) => runAction(() => onRemoveTag(tagId))}
+            onApply={(tagIds) => runAction(() => onRemoveTags(tagIds))}
           />
         </ToolbarMenuButton>
 
@@ -378,19 +382,23 @@ function ToolbarMenuButton({
 }
 
 function TagOwnershipMenu({
+  mode,
   tags,
   selectedCount,
   selectedItems,
   showTargetHint = false,
   emptyText,
-  onPick,
+  onApply,
 }: {
+  /** add：加入标签；remove：移除标签。 */
+  mode: "add" | "remove";
   tags: Array<{ id: number; name: string; color: string }>;
   selectedCount: number;
   selectedItems: TaggableItem[];
   showTargetHint?: boolean;
   emptyText: string;
-  onPick: (tagId: number) => void;
+  /** 一次提交所选的全部标签（单次事务）。 */
+  onApply: (tagIds: number[]) => void;
 }) {
   const [filter, setFilter] = useState("");
   // IME 组合中只更新文本，组合结束才过滤（appliedFilter）
@@ -402,18 +410,50 @@ function TagOwnershipMenu({
     setAppliedFilter("");
   }, filter !== "");
   const [onlyPartial, setOnlyPartial] = useState(false);
+  // 多选：一次挑多个标签再统一应用，避免"一条一条点、点一次菜单就关"
+  const [picked, setPicked] = useState<number[]>([]);
+  const pickedSet = useMemo(() => new Set(picked), [picked]);
   const showFilter = tags.length > TAG_MENU_FILTER_THRESHOLD;
   const query = appliedFilter.trim().toLowerCase();
-  const visible = (query ? tags.filter((tag) => tag.name.toLowerCase().includes(query)) : tags)
-    // 「只看未标全」：只留还有选中对象没打上该标签的行
-    .filter((tag) => {
-      if (!onlyPartial) return true;
-      const ownership = summarizeTagOwnership(selectedItems, tag.id);
-      return ownership.have < ownership.total;
-    });
+
+  const rows = useMemo(
+    () =>
+      tags.map((tag) => {
+        const ownership = summarizeTagOwnership(selectedItems, tag.id);
+        const allOwned = ownership.total > 0 && ownership.have === ownership.total;
+        // 加入：已全部拥有不可再选；移除：一个都没有就没得移除
+        const disabled = mode === "add" ? allOwned : ownership.have === 0;
+        return { tag, ownership, disabled, allOwned };
+      }),
+    [tags, selectedItems, mode],
+  );
+
+  const visible = rows.filter((row) => {
+    if (query && !row.tag.name.toLowerCase().includes(query)) return false;
+    // 「只看未标全」：只留还有选中对象没打上该标签的行（加入菜单专用）
+    if (onlyPartial && mode === "add" && row.allOwned) return false;
+    return true;
+  });
+
+  const togglePick = (tagId: number) => {
+    setPicked((prev) => (prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId]));
+  };
 
   return (
     <>
+      <div className="sticky top-0 z-10 -mx-1 -mt-1 mb-1 flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5">
+        <span className="text-[length:calc(11px*var(--ui-font-scale,1))] text-[var(--text-muted)]">
+          已选 {picked.length} 个标签
+        </span>
+        <button
+          type="button"
+          disabled={picked.length === 0}
+          onClick={() => onApply(picked)}
+          className="action-button action-button-primary min-h-7 px-2.5 text-xs disabled:opacity-40"
+        >
+          应用
+        </button>
+      </div>
       {showTargetHint && (
         <div className="px-3 py-1.5 text-[length:calc(11px*var(--ui-font-scale,1))] text-[var(--text-faint)]">
           {batchAddTagTargetCopy(selectedCount)}
@@ -432,27 +472,31 @@ function TagOwnershipMenu({
             className="w-full rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-placeholder)]"
           />
           {/* 开关独占一行：与过滤框同行时右缘会被弹层裁切 */}
-          <label className="flex cursor-pointer items-center gap-1.5 px-0.5 text-[length:calc(11px*var(--ui-font-scale,1))] text-[var(--text-muted)]">
-            <input
-              type="checkbox"
-              checked={onlyPartial}
-              onChange={(event) => setOnlyPartial(event.target.checked)}
-              className="h-3 w-3 accent-[var(--accent-primary)]"
-            />
-            只看未标全
-          </label>
+          {mode === "add" && (
+            <label className="flex cursor-pointer items-center gap-1.5 px-0.5 text-[length:calc(11px*var(--ui-font-scale,1))] text-[var(--text-muted)]">
+              <input
+                type="checkbox"
+                checked={onlyPartial}
+                onChange={(event) => setOnlyPartial(event.target.checked)}
+                className="h-3 w-3 accent-[var(--accent-primary)]"
+              />
+              只看未标全
+            </label>
+          )}
         </div>
       )}
       {visible.length === 0 ? (
         <MenuEmptyText>{tags.length === 0 ? emptyText : "无匹配标签"}</MenuEmptyText>
       ) : (
-        visible.map((tag) => (
+        visible.map(({ tag, ownership, disabled }) => (
           <MenuOption
             key={tag.id}
             color={tag.color}
             label={tag.name}
-            ownership={summarizeTagOwnership(selectedItems, tag.id)}
-            onClick={() => onPick(tag.id)}
+            ownership={ownership}
+            pressed={pickedSet.has(tag.id)}
+            disabled={disabled}
+            onClick={() => togglePick(tag.id)}
           />
         ))
       )}
@@ -465,11 +509,15 @@ function MenuOption({
   label,
   onClick,
   ownership,
+  pressed = false,
+  disabled = false,
 }: {
   color: string;
   label: string;
   onClick: () => void;
   ownership?: { have: number; total: number };
+  pressed?: boolean;
+  disabled?: boolean;
 }) {
   const allOwned = ownership != null && ownership.total > 0 && ownership.have === ownership.total;
   const someOwned = ownership != null && ownership.have > 0 && ownership.have < ownership.total;
@@ -477,10 +525,16 @@ function MenuOption({
   return (
     <button
       type="button"
-      role="menuitem"
+      role="menuitemcheckbox"
+      aria-checked={pressed}
+      disabled={disabled}
       title={allOwned ? tagAlreadyOwnedTitle : undefined}
       onClick={onClick}
-      className="flex min-h-8 w-full items-center gap-2 rounded-[var(--radius-sm)] px-3 py-1.5 text-left text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+      className={`flex min-h-8 w-full items-center gap-2 rounded-[var(--radius-sm)] px-3 py-1.5 text-left text-sm ${
+        pressed
+          ? "bg-[var(--bg-hover)] text-[var(--text-primary)]"
+          : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+      } disabled:cursor-not-allowed disabled:text-[var(--text-faint)] disabled:hover:bg-transparent`}
     >
       {/* 颜色只作窄标记，归属状态由末端勾选和文字计数表达。 */}
       <span
@@ -497,6 +551,7 @@ function MenuOption({
         )}
       </span>
       {allOwned && <Check aria-hidden="true" size={14} strokeWidth={2} className="shrink-0 text-[var(--accent-primary)]" />}
+      {pressed && !allOwned && <Check aria-hidden="true" size={14} strokeWidth={2} className="shrink-0 text-[var(--accent-primary)]" />}
     </button>
   );
 }

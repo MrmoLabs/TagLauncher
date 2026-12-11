@@ -406,8 +406,8 @@ function App() {
   // 复选集合的批量动作 + 可移除标签并集。
   const {
     selectedItemsTags,
-    batchAddTag,
-    batchRemoveTag,
+    batchAddTags,
+    batchRemoveTags,
     batchAddToCabinet,
     batchRemoveFromCabinet,
   } = useBatchSelection({
@@ -674,8 +674,8 @@ function App() {
           selectedItems={selectedItems}
           cabinets={cabinets}
           canRemoveFromCabinet={selectedCabinetId !== null && !selectedCabinetLinked}
-          onAddTag={batchAddTag}
-          onRemoveTag={batchRemoveTag}
+          onAddTags={batchAddTags}
+          onRemoveTags={batchRemoveTags}
           onAddToCabinet={batchAddToCabinet}
           onRemoveFromCabinet={batchRemoveFromCabinet}
           onRemoveFromApp={requestBatchRemoveFromApp}

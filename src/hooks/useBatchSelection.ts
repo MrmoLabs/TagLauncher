@@ -31,6 +31,10 @@ export interface UseBatchSelectionResult {
   selectedItemsTags: Array<{ id: number; name: string; color: string }>;
   batchAddTag: (tagId: number) => Promise<void>;
   batchRemoveTag: (tagId: number) => Promise<void>;
+  /** 一次加入多个标签：单次事务，已拥有的标签自动跳过。 */
+  batchAddTags: (tagIds: number[]) => Promise<void>;
+  /** 一次移除多个标签：单次事务，没有该标签的对象自动跳过。 */
+  batchRemoveTags: (tagIds: number[]) => Promise<void>;
   batchAddToCabinet: (cabinetId: number) => Promise<void>;
   batchRemoveFromCabinet: () => Promise<void>;
 }
@@ -93,6 +97,37 @@ export function useBatchSelection({
     );
   }, [resolveTargets, setManyItemTags]);
 
+  /**
+   * 多标签一次增/删：每个对象只算一次新标签列表，整批写库仍是**一次** setManyItemTags
+   * （后端单事务），不再按标签逐个往返。
+   */
+  const applyTagDelta = useCallback(
+    async (tagIds: number[], add: boolean) => {
+      if (tagIds.length === 0) return;
+      const tagIdSet = new Set(tagIds);
+      const targets = await resolveTargets();
+      const changes: Array<{ itemId: number; tagIds: number[] }> = [];
+      for (const item of targets) {
+        const current: number[] = item.tags.map((tag) => tag.id);
+        let next: number[];
+        if (add) {
+          const missing = tagIds.filter((tagId) => !current.includes(tagId));
+          if (missing.length === 0) continue;
+          next = [...current, ...missing];
+        } else {
+          next = current.filter((tagId) => !tagIdSet.has(tagId));
+          if (next.length === current.length) continue;
+        }
+        changes.push({ itemId: item.id, tagIds: next });
+      }
+      if (changes.length > 0) await setManyItemTags(changes);
+    },
+    [resolveTargets, setManyItemTags],
+  );
+
+  const batchAddTags = useCallback((tagIds: number[]) => applyTagDelta(tagIds, true), [applyTagDelta]);
+  const batchRemoveTags = useCallback((tagIds: number[]) => applyTagDelta(tagIds, false), [applyTagDelta]);
+
   const batchAddToCabinet = useCallback(async (cabinetId: number) => {
     await addItemsToCabinet(cabinetId, selectedItemIds);
   }, [addItemsToCabinet, selectedItemIds]);
@@ -104,5 +139,14 @@ export function useBatchSelection({
     setSelectedItemIds([]);
   }, [removeItemsFromCabinet, selectedCabinetId, selectedItemIds, setSelectedItemIds]);
 
-  return { selectedItems, selectedItemsTags, batchAddTag, batchRemoveTag, batchAddToCabinet, batchRemoveFromCabinet };
+  return {
+    selectedItems,
+    selectedItemsTags,
+    batchAddTag,
+    batchRemoveTag,
+    batchAddTags,
+    batchRemoveTags,
+    batchAddToCabinet,
+    batchRemoveFromCabinet,
+  };
 }

@@ -29,8 +29,8 @@ function renderToolbar(overrides: Partial<React.ComponentProps<typeof BatchSelec
       selectedItems={[]}
       cabinets={[]}
       canRemoveFromCabinet={false}
-      onAddTag={async () => {}}
-      onRemoveTag={async () => {}}
+      onAddTags={async () => {}}
+      onRemoveTags={async () => {}}
       onAddToCabinet={async () => {}}
       onRemoveFromCabinet={async () => {}}
       onRemoveFromApp={async () => {}}
@@ -96,13 +96,39 @@ describe("BatchSelectionToolbar 加入标签已有态", () => {
 
     expect(screen.getByText("将加到 11 个对象")).toBeInTheDocument();
 
-    const owned = screen.getByRole("menuitem", { name: /^游戏/ });
+    const owned = screen.getByRole("menuitemcheckbox", { name: /^游戏/ });
     expect(owned).toHaveAttribute("title", "已全部拥有");
     expect(owned.querySelector("svg")).not.toBeNull();
 
-    const partial = screen.getByRole("menuitem", { name: /开发/ });
+    const partial = screen.getByRole("menuitemcheckbox", { name: /开发/ });
     expect(partial.textContent).toContain("已标 3/11");
     expect(screen.getByText("已标 3/11")).toBeInTheDocument();
+  });
+
+  it("一次勾选多个标签再统一应用（不再点一次只加一个）", async () => {
+    const user = userEvent.setup();
+    const onAddTags = vi.fn(async () => {});
+    renderToolbar({
+      selectedCount: 2,
+      tags: [
+        { id: 1, name: "游戏", color: "#3b82f6" },
+        { id: 2, name: "开发", color: "#22c55e" },
+        { id: 3, name: "截图", color: "#f59e0b" },
+      ],
+      selectedItems: [{ tags: [] }, { tags: [] }],
+      onAddTags,
+    });
+
+    await user.click(screen.getByRole("button", { name: "加入标签" }));
+    await user.click(screen.getByRole("menuitemcheckbox", { name: /游戏/ }));
+    await user.click(screen.getByRole("menuitemcheckbox", { name: /开发/ }));
+
+    expect(screen.getByText("已选 2 个标签")).toBeInTheDocument();
+    expect(onAddTags).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "应用" }));
+    expect(onAddTags).toHaveBeenCalledTimes(1);
+    expect(onAddTags).toHaveBeenCalledWith([1, 2]);
   });
 });
 
@@ -164,10 +190,11 @@ describe("BatchSelectionToolbar 批量操作进行中状态", () => {
   it("菜单动作（加入标签）同样进入进行中状态", async () => {
     const user = userEvent.setup();
     const { promise, resolve } = deferred();
-    renderToolbar({ onAddTag: () => promise });
+    renderToolbar({ onAddTags: () => promise });
 
     await user.click(screen.getByRole("button", { name: "加入标签" }));
-    await user.click(screen.getByRole("menuitem", { name: /游戏/ }));
+    await user.click(screen.getByRole("menuitemcheckbox", { name: /游戏/ }));
+    await user.click(screen.getByRole("button", { name: "应用" }));
 
     expect(screen.getByTestId("batch-toolbar")).toHaveAttribute("aria-busy", "true");
 
