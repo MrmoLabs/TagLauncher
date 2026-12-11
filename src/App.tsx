@@ -571,9 +571,8 @@ function App() {
     }
   }, [linkedCabinetId, linkedCurrentDir, refreshAfterFileOp]);
 
-  // 复选集合的批量动作 + 可移除标签并集。
+  // 复选集合的批量动作。
   const {
-    selectedItemsTags,
     batchAddTags,
     batchRemoveTags,
     batchAddToCabinet,
@@ -850,7 +849,6 @@ function App() {
           selectedCount={isDraggingItem ? 0 : selectedItemIds.length}
           totalCount={view.ids.length}
           tags={tags}
-          removableTags={selectedItemsTags}
           selectedItems={selectedItems}
           cabinets={cabinets}
           canRemoveFromCabinet={selectedCabinetId !== null && !selectedCabinetLinked}

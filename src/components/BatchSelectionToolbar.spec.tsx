@@ -25,7 +25,6 @@ function renderToolbar(overrides: Partial<React.ComponentProps<typeof BatchSelec
       selectedCount={3}
       totalCount={10}
       tags={[{ id: 1, name: "游戏", color: "#3b82f6" }]}
-      removableTags={[]}
       selectedItems={[]}
       cabinets={[]}
       canRemoveFromCabinet={false}
@@ -78,7 +77,7 @@ describe("BatchSelectionToolbar 热键打开加入标签", () => {
 });
 
 describe("BatchSelectionToolbar 加入标签已有态", () => {
-  it("将加到 N 个对象；全有显示勾；部分显示已标 k/N", async () => {
+  it("将加到 N 个对象；全有显示「已全部」；部分显示已标 k/N", async () => {
     const user = userEvent.setup();
     const selectedItems = Array.from({ length: 11 }, (_, index) => ({
       tags: index < 3 ? [{ id: 1 }, { id: 2 }] : [{ id: 1 }],
@@ -98,11 +97,53 @@ describe("BatchSelectionToolbar 加入标签已有态", () => {
 
     const owned = screen.getByRole("menuitemcheckbox", { name: /^游戏/ });
     expect(owned).toHaveAttribute("title", "已全部拥有");
-    expect(owned.querySelector("svg")).not.toBeNull();
+    // 已有状态用文字表达；勾选框只表达「本次将加入」，避免两种勾选混淆
+    expect(owned.textContent).toContain("已全部");
+    expect(owned).toBeDisabled();
 
     const partial = screen.getByRole("menuitemcheckbox", { name: /开发/ });
     expect(partial.textContent).toContain("已标 3/11");
     expect(screen.getByText("已标 3/11")).toBeInTheDocument();
+  });
+
+  it("同一菜单内切换加入/移除；少量标签也显示过滤框；移除模式只列已有标签", async () => {
+    const user = userEvent.setup();
+    renderToolbar({
+      tags: [
+        { id: 1, name: "游戏", color: "#3b82f6" },
+        { id: 2, name: "开发", color: "#22c55e" },
+      ],
+      selectedItems: [{ tags: [{ id: 1 }] }, { tags: [{ id: 1 }] }],
+    });
+
+    await user.click(screen.getByRole("button", { name: "移除标签" }));
+    expect(screen.getByPlaceholderText("过滤标签")).toBeInTheDocument();
+    expect(screen.getByRole("menuitemcheckbox", { name: /^游戏/ })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitemcheckbox", { name: /开发/ })).not.toBeInTheDocument();
+
+    // 不关菜单直接切到加入
+    await user.click(screen.getByRole("button", { name: "加入" }));
+    expect(screen.getByRole("menuitemcheckbox", { name: /开发/ })).toBeInTheDocument();
+  });
+
+  it("切到移除后应用走移除回调，而不是入口的加入回调", async () => {
+    const user = userEvent.setup();
+    const onAddTags = vi.fn(async () => {});
+    const onRemoveTags = vi.fn(async () => {});
+    renderToolbar({
+      tags: [{ id: 1, name: "游戏", color: "#3b82f6" }],
+      selectedItems: [{ tags: [{ id: 1 }] }, { tags: [{ id: 1 }] }],
+      onAddTags,
+      onRemoveTags,
+    });
+
+    await user.click(screen.getByRole("button", { name: "加入标签" }));
+    await user.click(screen.getByRole("button", { name: "移除" }));
+    await user.click(screen.getByRole("menuitemcheckbox", { name: /^游戏/ }));
+    await user.click(screen.getByRole("button", { name: "应用" }));
+
+    expect(onRemoveTags).toHaveBeenCalledWith([1]);
+    expect(onAddTags).not.toHaveBeenCalled();
   });
 
   it("一次勾选多个标签再统一应用（不再点一次只加一个）", async () => {
