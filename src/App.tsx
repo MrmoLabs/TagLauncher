@@ -110,8 +110,7 @@ function App() {
     linkedMissingIds,
     durationProbe,
   } = useItems();
-  const { tags, addTag, updateTag, removeTag, reorderTags, refresh: refreshTags } = useTags();
-  const { addCabinet, updateCabinet, removeCabinet, setCabinetFolder, setCabinetParent, reorderCabinets, refresh: refreshCabinets } = useCabinets();
+  const { tags, addTag, updateTag, removeTag, reorderTags, refresh: refreshTags } = useTags();  const { addCabinet, updateCabinet, removeCabinet, setCabinetFolder, setCabinetParent, reorderCabinets, refresh: refreshCabinets } = useCabinets();
   const { addRelation: addTagRelation, removeRelation: removeTagRelation, moveParent: moveTagParent } = useTagRelations();
   const viewMode = useAppStore((state) => state.viewMode);
   const tagGraphOpen = useAppStore((state) => state.tagGraphOpen);

@@ -14,6 +14,7 @@ import { createMeasuredSizes } from "../lib/virtualMeasure";
 import { registerVirtualDiag } from "../lib/virtualDiag";
 import { gridOverscanRows, setWorkspaceGridLanes, peekPendingItemFocus, focusSelectableItem, clearPendingItemFocus } from "../lib/workspaceChrome";
 import { useAppStore } from "../stores/appStore";
+import { isDurationTwinAt } from "../lib/durationTwins";
 
 /** 网格行间距（16px），与骨架屏保持一致。 */
 const GRID_GAP = 16;
@@ -67,6 +68,7 @@ const ItemGridCard = memo(function ItemGridCard({
   selected,
   variant,
   active,
+  durationTwin = false,
 }: {
   item: ItemWithTags;
   viewProps: ItemCardViewProps;
@@ -74,6 +76,7 @@ const ItemGridCard = memo(function ItemGridCard({
   selected: boolean;
   variant: "card" | "icon";
   active: boolean;
+  durationTwin?: boolean;
 }) {
   const {
     tags,
@@ -127,6 +130,7 @@ const ItemGridCard = memo(function ItemGridCard({
       variant={variant}
       getDragItemIds={getDragItemIds}
       active={active}
+      durationTwin={durationTwin}
     />
   );
 });
@@ -162,6 +166,7 @@ export function ItemGrid({
 }: ItemViewProps) {
   const viewMode = useAppStore((state) => state.viewMode);
   const iconLayout = viewMode === "icons";
+  const sortMode = useAppStore((state) => state.sortMode);
   const cardSizeScale = useAppStore((state) => state.cardSizeScale);
   const iconSizeScale = useAppStore((state) => state.iconSizeScale);
   const searchQuery = useAppStore((state) => state.searchQuery);
@@ -424,6 +429,7 @@ export function ItemGrid({
         selected={isSelected}
         variant={iconLayout ? "icon" : "card"}
         active={item.id === activeId}
+        durationTwin={isDurationTwinAt(view.ids, view.indexOf(item.id), (id) => view.get(id), sortMode)}
       />
     );
   };

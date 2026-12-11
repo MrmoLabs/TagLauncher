@@ -64,6 +64,8 @@ export interface ItemCardProps {
   selected: boolean;
   /** 活动项（roving focus）：仅活动项在 Tab 序中（tabIndex=0），其余卡片 -1 */
   active?: boolean;
+  /** 按时长排序时与相邻视频时长相同/接近（视觉提示，不改数据） */
+  durationTwin?: boolean;
   /** 右击项属于当前多选集时非 null；ContextMenu 据此把部分动作扩展到整个选中集 */
   contextSelection?: ContextSelectionInfo | null;
   /** 惰性读取多选集右键上下文（仅在用户真正弹出右键菜单时求值，避免多选变化时击穿已选卡片 memo） */
@@ -150,6 +152,7 @@ function ItemCardBody({
   onUpdateThumbnail,
   selected,
   active = false,
+  durationTwin = false,
   contextSelection,
   getContextSelection,
   variant = "card",
@@ -219,6 +222,7 @@ function ItemCardBody({
         data-drop-tag-item-id={item.id}
         data-selectable-item-id={item.id}
         data-selected={selected ? "true" : "false"}
+        data-duration-twin={durationTwin ? "true" : undefined}
         role="listitem"
         aria-label={`${itemDisplayName(item)}${selected ? "，已选择" : ""}`}
         className={`card-hover-lift item-card-render-scope item-focus-ring group relative flex cursor-pointer flex-col rounded-[var(--radius-lg)] border ${
@@ -228,6 +232,8 @@ function ItemCardBody({
             ? "border-[var(--accent-primary)] bg-[var(--accent-primary-bg-light)]"
             : selected
             ? "border-[var(--accent-primary)] bg-[color-mix(in_srgb,var(--accent-primary)_12%,var(--bg-surface))]"
+            : durationTwin
+            ? "border-[color-mix(in_srgb,var(--accent-primary)_45%,transparent)] bg-[var(--accent-primary-bg-light)] hover:bg-[var(--bg-hover)]"
             : "border-transparent bg-transparent hover:bg-[var(--bg-hover)]"
         }`}
         title={item.is_missing ? `最近已知位置：${item.path}` : item.path}
@@ -262,12 +268,26 @@ function ItemCardBody({
                 <FavoriteStar active={item.is_favorite} onClick={onToggleFavorite} />
               </div>
               {durationText && (
-                <span
-                  className="pointer-events-none absolute bottom-1.5 left-1.5 inline-flex items-center rounded-[var(--radius-sm)] border border-[var(--line-hairline)] bg-[color-mix(in_srgb,var(--bg-card)_88%,transparent)] px-1.5 py-0.5 text-[length:calc(11px*var(--ui-font-scale,1))] font-medium leading-none tabular-nums text-[var(--text-secondary)]"
-                  title={`视频时长 ${durationText}`}
-                >
-                  {durationText}
-                </span>
+                <div className="pointer-events-none absolute bottom-1.5 left-1.5 flex items-center gap-1">
+                  <span
+                    className={`inline-flex items-center rounded-[var(--radius-sm)] border px-1.5 py-0.5 text-[length:calc(11px*var(--ui-font-scale,1))] font-medium leading-none tabular-nums ${
+                      durationTwin
+                        ? "border-[var(--accent-primary)] bg-[var(--accent-primary-bg)] font-semibold text-[var(--accent-primary)]"
+                        : "border-[var(--line-hairline)] bg-[color-mix(in_srgb,var(--bg-card)_88%,transparent)] text-[var(--text-secondary)]"
+                    }`}
+                    title={durationTwin ? `视频时长 ${durationText}（与其他视频时长接近）` : `视频时长 ${durationText}`}
+                  >
+                    {durationText}
+                  </span>
+                  {durationTwin && (
+                    <span
+                      className="rounded-[var(--radius-sm)] bg-[var(--accent-primary)] px-1.5 py-0.5 text-[length:calc(10px*var(--ui-font-scale,1))] font-semibold leading-none text-[var(--text-invert)]"
+                      title="与相邻视频的时长相同或相差不超过 1 秒，可能是重复素材"
+                    >
+                      同长
+                    </span>
+                  )}
+                </div>
               )}
               <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                 <ItemPreviewButton item={item} compact />
@@ -292,16 +312,24 @@ function ItemCardBody({
         ) : (
           <>
             <div className="flex min-w-0 items-start gap-3">
-              <div className="flex h-[var(--card-thumb-size)] w-[var(--card-thumb-size)] shrink-0 items-center justify-center overflow-hidden rounded-[var(--radius-md)] bg-[var(--surface-recessed)] text-[length:calc(26px*var(--ui-font-scale,1))]">
+              <div className="relative flex h-[var(--card-thumb-size)] w-[var(--card-thumb-size)] shrink-0 items-center justify-center overflow-hidden rounded-[var(--radius-md)] bg-[var(--surface-recessed)] text-[length:calc(26px*var(--ui-font-scale,1))]">
                 <ItemVisualIcon
                   item={item}
                   emojiClass="leading-none"
                   imageClass="h-full w-full object-cover"
                 />
+                {durationTwin && (
+                  <span
+                    className="absolute bottom-0.5 left-0.5 rounded-[3px] bg-[var(--accent-primary)] px-1 py-0.5 text-[length:calc(9px*var(--ui-font-scale,1))] font-semibold leading-none text-[var(--text-invert)]"
+                    title="与相邻视频的时长相同或相差不超过 1 秒，可能是重复素材"
+                  >
+                    同长
+                  </span>
+                )}
               </div>
 
-              <div className="min-w-0 flex-1 pr-9">
-                <div className="flex min-w-0 items-center gap-1.5">
+              <div className="min-w-0 flex-1">
+                <div className="flex min-w-0 items-center gap-1.5 pr-9">
                   <h3 className="min-w-0 flex-1 truncate text-[length:calc(15px*var(--ui-font-scale,1))] font-semibold leading-5 text-[var(--text-primary)]" title={itemNameTitle(item)}>
                     <SearchHighlightText text={itemDisplayName(item)} query={searchQuery} />
                   </h3>
@@ -325,19 +353,19 @@ function ItemCardBody({
                   <span className="instrument-label truncate" title={getTypeDetail(item.type)}>
                     {getTypeLabel(item.type)}
                   </span>
-                  {fileSuffix !== "无后缀" && (
+                  {durationText && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className={`data-readout shrink-0 tabular-nums ${durationTwin ? "font-semibold text-[var(--accent-primary)]" : ""}`} title={durationTwin ? `视频时长 ${durationText}（与其他视频时长接近）` : `视频时长 ${durationText}`}>
+                        {durationText}
+                      </span>
+                    </>
+                  )}
+                  {fileSuffix !== "无后缀" && !durationTwin && (
                     <>
                       <span aria-hidden="true">·</span>
                       <span className="data-readout truncate" title={fileSuffix}>
                         {fileSuffix}
-                      </span>
-                    </>
-                  )}
-                  {durationText && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="data-readout truncate tabular-nums" title={`视频时长 ${durationText}`}>
-                        {durationText}
                       </span>
                     </>
                   )}

@@ -43,6 +43,7 @@ function ItemRowBody({
   onUpdateThumbnail,
   selected,
   active = false,
+  durationTwin = false,
   contextSelection,
   getContextSelection,
   dragItemIds,
@@ -103,6 +104,7 @@ function ItemRowBody({
       <div
         data-drop-tag-item-id={item.id}
         data-selectable-item-id={item.id}
+        data-duration-twin={durationTwin ? "true" : undefined}
         role="listitem"
         style={{ minHeight: rowHeight, gridTemplateColumns: ITEM_LIST_GRID_TEMPLATE }}
         className={`item-row-render-scope item-focus-ring group grid items-center gap-3 border-b border-transparent px-4 ${compact ? "py-1.5" : "py-2"} ${
@@ -110,6 +112,8 @@ function ItemRowBody({
             ? "bg-[var(--accent-primary-bg-light)] shadow-[inset_3px_0_0_var(--accent-primary)]"
             : selected
             ? "bg-[var(--accent-primary-bg)] shadow-[inset_3px_0_0_var(--accent-primary)]"
+            : durationTwin
+            ? "bg-[var(--accent-primary-bg-light)] shadow-[inset_2px_0_0_var(--accent-primary)] hover:bg-[var(--bg-hover)]"
             : "hover:bg-[var(--bg-hover)]"
         }`}
         onPointerDown={handleRowBodyPointerDown}
@@ -186,8 +190,13 @@ function ItemRowBody({
             </p>
           )}
           {durationText && (
-            <p className="data-readout mt-0.5 truncate text-[length:calc(13px*var(--ui-font-scale,1))] tabular-nums text-[var(--text-faint)]" title={`视频时长 ${durationText}`}>
-              {durationText}
+            <p className={`data-readout mt-0.5 flex items-center justify-end gap-1 truncate text-[length:calc(13px*var(--ui-font-scale,1))] tabular-nums ${durationTwin ? "font-semibold text-[var(--accent-primary)]" : "text-[var(--text-faint)]"}`} title={durationTwin ? `视频时长 ${durationText}（与其他视频时长接近）` : `视频时长 ${durationText}`}>
+              <span>{durationText}</span>
+              {durationTwin && (
+                <span className="rounded-[var(--radius-sm)] bg-[var(--accent-primary)] px-1 py-0.5 text-[length:calc(10px*var(--ui-font-scale,1))] font-semibold leading-none text-[var(--text-invert)]">
+                  同长
+                </span>
+              )}
             </p>
           )}
         </div>

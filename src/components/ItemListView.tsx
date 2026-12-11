@@ -10,6 +10,7 @@ import { useEarlyEnsureRange } from "../hooks/useEarlyEnsureRange";
 import { useModItemSlots } from "../hooks/useModItemSlots";
 import { visibleRowRange } from "../lib/visibleRange";
 import { useAppStore } from "../stores/appStore";
+import { isDurationTwinAt } from "../lib/durationTwins";
 import { scaledRowEstimate } from "../lib/uiFontScale";
 import { isHeaderSortActive, isHeaderSortDesc, toggleHeaderSort, type ListHeaderColumn } from "../lib/itemQuery";
 import { peekPendingItemFocus, focusSelectableItem, clearPendingItemFocus } from "../lib/workspaceChrome";
@@ -39,12 +40,14 @@ const ItemListRow = memo(function ItemListRow({
   ui,
   selected,
   active,
+  durationTwin = false,
 }: {
   item: ItemWithTags;
   viewProps: ItemRowViewProps;
   ui: ItemHostUiState;
   selected: boolean;
   active: boolean;
+  durationTwin?: boolean;
 }) {
   const {
     tags,
@@ -97,6 +100,7 @@ const ItemListRow = memo(function ItemListRow({
       getContextSelection={getContextSelection}
       getDragItemIds={getDragItemIds}
       active={active}
+      durationTwin={durationTwin}
     />
   );
 });
@@ -178,6 +182,7 @@ export function ItemListView({
   onRefreshWorkspace,
 }: ItemViewProps) {
   const listDensity = useAppStore((state) => state.listDensity);
+  const sortMode = useAppStore((state) => state.sortMode);
   const uiFontScale = useAppStore((state) => state.uiFontScale);
   const searchQuery = useAppStore((state) => state.searchQuery);
   const iconSizeScale = useAppStore((state) => state.iconSizeScale);
@@ -518,6 +523,7 @@ export function ItemListView({
                   ui={hostUi}
                   selected={isSelected}
                   active={item.id === activeId}
+                  durationTwin={isDurationTwinAt(view.ids, view.indexOf(item.id), (id) => view.get(id), sortMode)}
                 />
               </div>
             );

@@ -200,9 +200,9 @@ export function StatusBar({
         {watchCount > 0 && (
           <span
             className="inline-flex shrink-0 items-center text-[var(--text-muted)]"
-            title="已手动打开监视的文件夹正在收入新文件"
+            title="这些文件夹已在右键菜单打开「监视此文件夹」：其中新出现的文件会自动入库；可在文件夹右键菜单停止，或在设置 → 数据管理里暂停全部监视"
           >
-            {`正在监视 ${watchCount} 个文件夹`}
+            {`监视中 ${watchCount} 个文件夹`}
           </span>
         )}
         {missingCount > 0 && (
