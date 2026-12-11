@@ -714,6 +714,9 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
         path: `${path}\\${entry.name}`,
       }));
     }
+    // 演示模式没有真实 ffmpeg：明确报错，让预览窗显示「需安装 ffmpeg」提示
+    case "prepare_video_preview":
+      throw new Error("演示模式不支持视频转码（需要本机 ffmpeg）");
     case "get_audio_preview": {
       const path = str(args.path);
       const meta = DEMO_AUDIO_META[path];

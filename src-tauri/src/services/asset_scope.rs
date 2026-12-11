@@ -140,6 +140,20 @@ pub fn allow_item_visual(app: &AppHandle, path: &str, is_missing: bool, icon_pat
     apply(app, entries_for_item(path, is_missing, icon_path));
 }
 
+/// 放行单个文件（转码后的视频缓存等应用自产文件）。
+pub fn allow_file_path(app: &AppHandle, path: &Path) {
+    if !path.is_absolute() {
+        return;
+    }
+    apply(
+        app,
+        vec![ScopeEntry {
+            path: path.to_path_buf(),
+            recursive_dir: false,
+        }],
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

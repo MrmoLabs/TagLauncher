@@ -1,6 +1,6 @@
 use crate::db::Database;
 use crate::services::search_index::SearchIndex;
-use crate::services::{asset_scope, launch_service, object_preview_service, synonym_service};
+use crate::services::{asset_scope, launch_service, object_preview_service, synonym_service, video_preview_service};
 use tauri::{AppHandle, State};
 
 // 各命令均做同步文件 IO（目录枚举/音频解析），用 (async) 放到工作线程避免冻结 UI；
@@ -38,6 +38,24 @@ pub fn get_audio_preview(
 ) -> Result<object_preview_service::AudioPreviewInfo, String> {
     allow_preview(&app, &db, &index, &path)?;
     object_preview_service::get_audio_preview(&path)
+}
+
+/// 把 WebView 放不出来的视频（mkv / avi / rmvb 等）转成缓存 mp4 后返回本地路径。
+/// 转码耗时，放到阻塞线程池；进度经 `video-preview-progress` 事件推送。
+#[tauri::command]
+pub async fn prepare_video_preview(
+    app: AppHandle,
+    db: State<'_, Database>,
+    index: State<'_, SearchIndex>,
+    path: String,
+) -> Result<video_preview_service::VideoPreviewInfo, String> {
+    allow_preview(&app, &db, &index, &path)?;
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        video_preview_service::prepare_video_preview(&app_handle, &path)
+    })
+    .await
+    .map_err(|e| format!("转码任务异常：{e}"))?
 }
 
 /// 用系统关联程序打开库内文件夹对象之下的文件或子目录（预览下钻时的「打开」）。

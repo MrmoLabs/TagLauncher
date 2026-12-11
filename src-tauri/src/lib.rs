@@ -362,6 +362,11 @@ pub fn run() {
             })?;
             // BUG-18：asset 协议只放行应用自有目录，库内对象随列表下发增量放行
             crate::services::asset_scope::allow_app_paths(app.handle(), &app_paths);
+            // 视频转码缓存：清理 7 天前的旧结果，避免缓存目录无限增长
+            crate::services::video_preview_service::prune_cache(
+                app.handle(),
+                std::time::Duration::from_secs(7 * 24 * 3600),
+            );
 
             // 初始化数据库：数据落在 %LOCALAPPDATA%\TagLauncher\Save\（见 path_service）。
             // 若用户来自旧版本（exe 同级 Save/、老 AppData、Program Files MSI 等位置）
@@ -632,6 +637,7 @@ pub fn run() {
             list_object_directory,
             open_object_path,
             get_audio_preview,
+            prepare_video_preview,
             // 标签管理
             get_tags,
             add_tag,

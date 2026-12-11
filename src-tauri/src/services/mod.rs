@@ -19,3 +19,4 @@ pub mod synonym_service;
 pub mod tag_service;
 pub mod watch_runtime;
 pub mod watch_service;
+pub mod video_preview_service;

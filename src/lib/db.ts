@@ -524,6 +524,21 @@ export async function getAudioPreview(path: string): Promise<AudioPreviewInfo> {
   return invokeCmd("get_audio_preview", { path });
 }
 
+export interface VideoPreviewInfo {
+  /** 可交给 WebView 播放的本地路径（命中缓存或转码完成时是缓存 mp4） */
+  path: string;
+  converted: boolean;
+  from_cache: boolean;
+}
+
+/**
+ * 准备 WebView 放不出来的视频（mkv / avi / rmvb 等）：后端调用 ffmpeg 转成缓存 mp4。
+ * 需要本机有 ffmpeg（环境变量 TAGLAUNCHER_FFMPEG、程序同级或 PATH）。
+ */
+export async function prepareVideoPreview(path: string): Promise<VideoPreviewInfo> {
+  return invokeCmd("prepare_video_preview", { path });
+}
+
 // ---- 收藏 ----
 
 /** 切换收藏状态，返回新的收藏状态 */
