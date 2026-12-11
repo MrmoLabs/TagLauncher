@@ -102,17 +102,33 @@ export function QuickCollect({ session, onClose }: { session: CollectSession; on
         truncated = r.truncated;
       }
       const plan = planCollect(classified, choice.folderMode, expanded);
-      const res = await db.addItems(plan.paths, collectContext(choice, plan));
+      // 自动分批：每批 500，避免一次 IPC 塞进几万条把快速窗口卡住
+      const context = collectContext(choice, plan);
+      const hideSet = new Set(plan.hideFromAllPaths);
+      const items: Awaited<ReturnType<typeof db.addItems>>["items"] = [];
+      const failed: Awaited<ReturnType<typeof db.addItems>>["failed"] = [];
+      let created = 0;
+      for (let offset = 0; offset < plan.paths.length; offset += 500) {
+        const chunk = plan.paths.slice(offset, offset + 500);
+        const chunkHide = plan.hideFromAllPaths.length > 0 ? chunk.filter((path) => hideSet.has(path)) : [];
+        const part = await db.addItems(
+          chunk,
+          chunkHide.length > 0 ? { ...context, hideFromAllPaths: chunkHide } : context,
+        );
+        items.push(...part.items);
+        failed.push(...part.failed);
+        created += part.createdCount;
+      }
       if (rememberIt) await db.setCollectPreference(toPreference(choice, classified.folders.length > 0));
-      const ids = res.items.map((item) => item.id);
+      const ids = items.map((item) => item.id);
       if (ids.length > 0) announceWindowWrite({ source: "quick", itemIds: ids, tagsChanged: false });
       if (!mountedRef.current) return;
-      const existing = res.items.length - res.createdCount;
-      const parts = [`已${describeChoice(choice, namesRef.current.tags, namesRef.current.cabinets)}：新建 ${res.createdCount} 项`];
+      const existing = items.length - created;
+      const parts = [`已${describeChoice(choice, namesRef.current.tags, namesRef.current.cabinets)}：新建 ${created} 项`];
       if (existing > 0) parts.push(`已存在 ${existing} 项`);
-      if (res.failed.length > 0) parts.push(`失败 ${res.failed.length} 项（${pathName(res.failed[0].path)}：${res.failed[0].error}）`);
-      if (truncated) parts.push("文件夹很大，只导入了前 2000 个文件");
-      setOutcome({ text: parts.join("，"), created: res.createdCount, existing, failed: res.failed.length, auto });
+      if (failed.length > 0) parts.push(`失败 ${failed.length} 项（${pathName(failed[0].path)}：${failed[0].error}）`);
+      if (truncated) parts.push("文件夹里的条目超过 50,000 个，只导入了前 50,000 个");
+      setOutcome({ text: parts.join("，"), created, existing, failed: failed.length, auto });
       setStep("done");
       if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
       doneTimerRef.current = window.setTimeout(() => {
