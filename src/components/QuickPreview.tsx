@@ -121,6 +121,9 @@ export function QuickPreview({ item: loadedItem, gone, onLaunch, onAddItems }: Q
             <PreviewBody
               item={item}
               onAddItems={onAddItems}
+              onOpenExternal={() => {
+                void Promise.resolve(onLaunch(item.id)).finally(() => setPreviewItemId(null));
+              }}
               onTagSelect={(tagId) => {
                 setSelectedTagIds([tagId]);
                 setPreviewItemId(null);
@@ -189,10 +192,12 @@ function PreviewBody({
   item,
   onTagSelect,
   onAddItems,
+  onOpenExternal,
 }: {
   item: ItemWithTags;
   onTagSelect: (tagId: number) => void;
   onAddItems?: (paths: string[]) => Promise<void>;
+  onOpenExternal: () => void;
 }) {
   const iconPath = useItemVisual(item);
   const [info, setInfo] = useState<db.ObjectPreviewFileInfo | null>(null);
@@ -257,6 +262,7 @@ function PreviewBody({
           info={info}
           posterUrl={toAssetUrl(iconPath)}
           onTagSelect={onTagSelect}
+          onOpenExternal={onOpenExternal}
         />
       )}
       {item.type === "folder" && (

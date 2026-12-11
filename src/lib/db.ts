@@ -525,22 +525,42 @@ export async function getAudioPreview(path: string): Promise<AudioPreviewInfo> {
 }
 
 export interface VideoPreviewInfo {
-  /** 可交给 WebView 播放的本地路径（命中缓存或转码完成时是缓存文件） */
+  /** 可交给 WebView 播放的本地路径（命中缓存或处理完成时是缓存文件） */
   path: string;
   converted: boolean;
   from_cache: boolean;
+  /** "remux"（无损换壳）或 "transcode"（重编码） */
+  mode: "remux" | "transcode";
+}
+
+/** 视频格式探测结果：决定自动换壳、引导外部播放器，还是让用户主动转码。 */
+export interface VideoProbeInfo {
+  /** remux：能无损换壳；reencode：编码需重编码；unavailable：缺 ffmpeg/ffprobe */
+  mode: "remux" | "reencode" | "unavailable";
+  videoCodec: string | null;
+  audioCodec: string | null;
+  container: string | null;
+  detail: string | null;
 }
 
 /**
- * 准备 WebView 放不出来的视频（mkv / avi / rmvb 等）：后端调用 ffmpeg 转成缓存文件。
- * 需要本机有 ffmpeg（环境变量 TAGLAUNCHER_FFMPEG、程序同级或 PATH）。
- * format 默认 mp4（H.264/AAC）；WebView 缺少 H.264 解码能力时用 webm（VP8/Opus）。
+ * 探测视频能否直接在应用内播放：读首路音视频编码（ffprobe，毫秒级）。
+ */
+export async function probeVideoPlayback(path: string): Promise<VideoProbeInfo> {
+  return invokeCmd("probe_video_playback", { path });
+}
+
+/**
+ * 准备 WebView 放不出来的视频：默认只做无损换壳（`-c copy`，秒级）；
+ * 只有 allowTranscode=true 时才真正重编码（慢，由用户主动选择）。
+ * format 仅对转码生效：mp4（H.264/AAC）或 webm（VP8/Opus）。
  */
 export async function prepareVideoPreview(
   path: string,
   format: "mp4" | "webm" = "mp4",
+  allowTranscode = false,
 ): Promise<VideoPreviewInfo> {
-  return invokeCmd("prepare_video_preview", { path, format });
+  return invokeCmd("prepare_video_preview", { path, format, allowTranscode });
 }
 
 // ---- 文件夹标签同步 ----

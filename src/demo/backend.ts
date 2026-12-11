@@ -716,8 +716,16 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       }));
     }
     // 演示模式没有真实 ffmpeg：明确报错，让预览窗显示「需安装 ffmpeg」提示
+    case "probe_video_playback":
+      return {
+        mode: "unavailable",
+        videoCodec: null,
+        audioCodec: null,
+        container: null,
+        detail: "演示模式不支持视频探测（需要本机 ffmpeg/ffprobe）",
+      };
     case "prepare_video_preview":
-      throw new Error("演示模式不支持视频转码（需要本机 ffmpeg）");
+      throw new Error("演示模式不支持视频处理（需要本机 ffmpeg）");
     case "folder_tag_target_count": {
       const folder = requireItem(num(args.id));
       if (folder.type !== "folder") return 0;
