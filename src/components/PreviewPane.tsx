@@ -12,10 +12,11 @@ import { itemDisplayName, itemNameTitle } from "../lib/itemDisplay";
 import { getTypeLabel } from "../lib/itemUtils";
 import type { ItemWithTags } from "../types";
 import { PreviewBody } from "./preview/PreviewBody";
+import { PreviewTagPills } from "./preview/PreviewTagPills";
 import * as db from "../lib/db";
 
-/** 这些类型优先用系统预览处理器渲染（应用内只能显示属性）。 */
-const SYSTEM_PREVIEW_TYPES = new Set(["text", "document"]);
+/** 这些类型优先用系统预览处理器渲染（应用内只能显示属性 / 静态图）。 */
+const SYSTEM_PREVIEW_TYPES = new Set(["text", "document", "image"]);
 
 type SystemMode = "off" | "opening" | "on";
 
@@ -231,6 +232,8 @@ export function PreviewPane({
 
       {item && (
         <footer className="flex flex-col gap-2 border-t border-[var(--line-hairline)] px-3 py-2">
+          {/* 系统预览覆盖画面区时不渲染应用内主体，标签在这里补上 */}
+          {wantSystem && <PreviewTagPills tags={item.tags} onTagSelect={onTagSelect} />}
           <p className="flex items-start gap-1.5 text-[length:calc(12px*var(--ui-font-scale,1))] leading-5 text-[var(--text-muted)]">
             <StickyNote aria-hidden="true" size={13} strokeWidth={1.8} className="mt-0.5 shrink-0 text-[var(--text-faint)]" />
             <span className="line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap break-words">

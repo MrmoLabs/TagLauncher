@@ -333,7 +333,9 @@ mod platform {
             .map(GUID::from_u128)
     }
 
-    /// 扩展名对应的 Shell 预览处理器 CLSID（注册表只读，毫秒级）。
+    /// 扩展名对应的 Shell 预览处理器 CLSID。
+    /// 只认「CLSID 真的注册了 InprocServer32 / LocalServer32」的处理器：
+    /// 有些扩展名残留了 ShellEx 映射但对应应用已卸载，直接使用会白白失败一次。
     pub fn find_handler_clsid(path: &str) -> Option<String> {
         use winreg::enums::HKEY_CLASSES_ROOT;
         use winreg::RegKey;
@@ -346,7 +348,16 @@ mod platform {
         let sub = root.open_subkey(&key).ok()?;
         let value: String = sub.get_value("").ok()?;
         let trimmed = value.trim();
-        (!trimmed.is_empty()).then(|| trimmed.to_string())
+        if trimmed.is_empty() {
+            return None;
+        }
+        let clsid_key = format!("CLSID\\{trimmed}");
+        let registered = root
+            .open_subkey(&clsid_key)
+            .ok()
+            .map(|k| k.open_subkey("InprocServer32").is_ok() || k.open_subkey("LocalServer32").is_ok())
+            .unwrap_or(false);
+        registered.then(|| trimmed.to_string())
     }
 
     pub fn has_handler(path: &str) -> bool {
