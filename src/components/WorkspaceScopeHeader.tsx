@@ -8,7 +8,20 @@
 // ============================================================================
 
 import { Fragment, useMemo } from "react";
-import { ChevronRight, Eraser, FolderTree, History, Layers, Rows3, Square } from "lucide-react";
+import {
+  ChevronRight,
+  ClipboardPaste,
+  Copy,
+  Eraser,
+  FolderPlus,
+  FolderTree,
+  History,
+  Layers,
+  PanelRight,
+  Rows3,
+  Scissors,
+  Square,
+} from "lucide-react";
 import { browseCrumbs, parentDir } from "../lib/cabinetBrowse";
 import { IgnoredPathsButton } from "./IgnoredPathsButton";
 import { showsNestedContentsToggle } from "../lib/nestedVisibility";
@@ -26,9 +39,21 @@ interface WorkspaceScopeHeaderProps {
   missingIds?: number[];
   onCleanMissing?: (ids: number[]) => void;
   onClearRecent?: () => void;
+  /** 右侧预览窗格是否打开 */
+  previewPaneOpen?: boolean;
+  onTogglePreviewPane?: () => void;
+  /** 关联文件夹内的文件操作入口（仅绑定磁盘文件夹的柜提供） */
+  linkedFileActions?: {
+    selectedCount: number;
+    clipboardMode: "cut" | "copy" | null;
+    onCreateFolder: () => void;
+    onCut: () => void;
+    onCopy: () => void;
+    onPaste: () => void;
+  };
 }
 
-export function WorkspaceScopeHeader({ visibleCount, pending = false, browseDir = null, missingIds = [], onCleanMissing, onClearRecent }: WorkspaceScopeHeaderProps) {
+export function WorkspaceScopeHeader({ visibleCount, pending = false, browseDir = null, missingIds = [], onCleanMissing, onClearRecent, previewPaneOpen = false, onTogglePreviewPane, linkedFileActions }: WorkspaceScopeHeaderProps) {
   const showFavorites = useAppStore((state) => state.showFavorites);
   const showRecent = useAppStore((state) => state.showRecent);
   const selectedCabinetId = useAppStore((state) => state.selectedCabinetId);
@@ -136,6 +161,21 @@ export function WorkspaceScopeHeader({ visibleCount, pending = false, browseDir 
             {showNestedContents ? "隐藏目录内文件" : "显示目录内文件"}
           </button>
         )}
+        {onTogglePreviewPane && (
+          <button
+            type="button"
+            aria-pressed={previewPaneOpen}
+            title={previewPaneOpen ? "关闭右侧预览窗格" : "打开右侧预览窗格：选中对象即时预览"}
+            aria-label="预览窗格"
+            onClick={onTogglePreviewPane}
+            className={`control-chip h-7 min-h-7 shrink-0 gap-1.5 self-center px-2.5 text-[length:calc(13px*var(--ui-font-scale,1))] ${
+              showNestedToggle || parentCabinet || (showRecent && visibleCount > 0) ? "" : "ml-auto"
+            }`}
+          >
+            <PanelRight aria-hidden="true" size={14} strokeWidth={1.8} />
+            {previewPaneOpen ? "隐藏预览" : "预览窗格"}
+          </button>
+        )}
       </div>
       {linkedCabinet && (
         <LinkedCabinetBar
@@ -143,6 +183,7 @@ export function WorkspaceScopeHeader({ visibleCount, pending = false, browseDir 
           browseDir={browseDir}
           missingIds={missingIds}
           onCleanMissing={onCleanMissing}
+          fileActions={linkedFileActions}
         />
       )}
       {inAll && libraryBrowseRoot && <LibraryBrowseBar root={libraryBrowseRoot} />}
@@ -162,11 +203,13 @@ function LinkedCabinetBar({
   browseDir,
   missingIds,
   onCleanMissing,
+  fileActions,
 }: {
   cabinet: Cabinet;
   browseDir: string | null;
   missingIds: number[];
   onCleanMissing?: (ids: number[]) => void;
+  fileActions?: WorkspaceScopeHeaderProps["linkedFileActions"];
 }) {
   const cabinetFlat = useAppStore((state) => state.cabinetFlat);
   const setCabinetFlat = useAppStore((state) => state.setCabinetFlat);
@@ -220,6 +263,56 @@ function LinkedCabinetBar({
         {cabinetFlat ? <FolderTree aria-hidden="true" size={14} strokeWidth={1.8} /> : <Rows3 aria-hidden="true" size={14} strokeWidth={1.8} />}
         {cabinetFlat ? "按目录浏览" : "平铺显示"}
       </button>
+      {fileActions && (
+        <>
+          <span className="mx-0.5 h-5 w-px shrink-0 self-center bg-[var(--border-subtle)]" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={fileActions.onCreateFolder}
+            className="control-chip h-7 min-h-7 shrink-0 gap-1.5 px-2.5 text-[length:calc(13px*var(--ui-font-scale,1))]"
+            title="在当前目录新建文件夹"
+          >
+            <FolderPlus aria-hidden="true" size={14} strokeWidth={1.8} />
+            新建文件夹
+          </button>
+          <button
+            type="button"
+            disabled={fileActions.selectedCount === 0}
+            onClick={fileActions.onCut}
+            className="control-chip h-7 min-h-7 shrink-0 gap-1.5 px-2.5 text-[length:calc(13px*var(--ui-font-scale,1))] disabled:cursor-not-allowed disabled:opacity-45"
+            title="剪切选中的文件/文件夹（进入目标目录后点粘贴）"
+          >
+            <Scissors aria-hidden="true" size={14} strokeWidth={1.8} />
+            剪切
+          </button>
+          <button
+            type="button"
+            disabled={fileActions.selectedCount === 0}
+            onClick={fileActions.onCopy}
+            className="control-chip h-7 min-h-7 shrink-0 gap-1.5 px-2.5 text-[length:calc(13px*var(--ui-font-scale,1))] disabled:cursor-not-allowed disabled:opacity-45"
+            title="复制选中的文件/文件夹（进入目标目录后点粘贴）"
+          >
+            <Copy aria-hidden="true" size={14} strokeWidth={1.8} />
+            复制
+          </button>
+          <button
+            type="button"
+            disabled={fileActions.clipboardMode === null}
+            onClick={fileActions.onPaste}
+            className="control-chip h-7 min-h-7 shrink-0 gap-1.5 px-2.5 text-[length:calc(13px*var(--ui-font-scale,1))] disabled:cursor-not-allowed disabled:opacity-45"
+            title={
+              fileActions.clipboardMode === "cut"
+                ? "把剪切板里的条目移动到当前目录"
+                : fileActions.clipboardMode === "copy"
+                  ? "把剪贴板里的条目复制到当前目录"
+                  : "先选中条目并点「剪切」或「复制」"
+            }
+          >
+            <ClipboardPaste aria-hidden="true" size={14} strokeWidth={1.8} />
+            粘贴{fileActions.clipboardMode === "cut" ? "（移动）" : fileActions.clipboardMode === "copy" ? "（复制）" : ""}
+          </button>
+        </>
+      )}
     </div>
   );
 }

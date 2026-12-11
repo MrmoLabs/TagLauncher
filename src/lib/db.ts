@@ -586,6 +586,28 @@ export async function applyFolderItemTags(
   return invokeCmd("apply_folder_item_tags", { id, addTagIds, removeTagIds });
 }
 
+// ---- 关联文件夹内的文件操作 ----
+
+export interface TransferEntriesResult {
+  done: number;
+  failed: Array<{ path: string; error: string }>;
+}
+
+/** 在关联文件夹内的指定目录新建子文件夹，返回新路径。 */
+export async function createFolderInCabinet(cabinetId: number, dir: string, name: string): Promise<string> {
+  return invokeCmd("create_folder_in_cabinet", { cabinetId, dir, name });
+}
+
+/** 把条目移动（剪切）或复制到关联文件夹内的目标目录。 */
+export async function transferCabinetEntries(
+  cabinetId: number,
+  paths: string[],
+  targetDir: string,
+  mode: "move" | "copy",
+): Promise<TransferEntriesResult> {
+  return invokeCmd("transfer_cabinet_entries", { cabinetId, paths, targetDir, mode });
+}
+
 // ---- 收藏 ----
 
 /** 切换收藏状态，返回新的收藏状态 */

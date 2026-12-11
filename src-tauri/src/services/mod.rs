@@ -1,6 +1,7 @@
 pub mod asset_scope;
 pub mod cabinet_service;
 pub mod file_identity;
+pub mod file_ops_service;
 pub mod icon_service;
 pub mod import_paths;
 pub mod item_service;

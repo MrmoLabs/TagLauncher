@@ -150,3 +150,53 @@ pub fn get_cabinet_items(
     crate::services::asset_scope::allow_items(&app, &items);
     Ok(items)
 }
+
+// ---------------------------------------------------------------------------
+// 关联文件夹内的文件操作：新建文件夹 / 剪切移动 / 复制粘贴
+// 仅对「绑定了磁盘文件夹」的文件柜开放，后端强制校验路径必须位于该根之内。
+// ---------------------------------------------------------------------------
+
+fn cabinet_root(conn: &rusqlite::Connection, cabinet_id: i64) -> Result<String, String> {
+    let folder: Option<String> = conn
+        .query_row(
+            "SELECT folder_path FROM cabinets WHERE id = ?1",
+            [cabinet_id],
+            |row| row.get(0),
+        )
+        .map_err(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => {
+                format!("文件柜不存在（id {cabinet_id}）")
+            }
+            other => other.to_string(),
+        })?;
+    folder
+        .filter(|path| !path.trim().is_empty())
+        .ok_or_else(|| "该文件柜没有绑定磁盘文件夹，不能直接管理文件".to_string())
+}
+
+/// 在关联文件夹内新建子文件夹，返回新路径。
+#[tauri::command]
+pub fn create_folder_in_cabinet(
+    db: State<Database>,
+    cabinet_id: i64,
+    dir: String,
+    name: String,
+) -> Result<String, String> {
+    let conn = db.get_conn();
+    let root = cabinet_root(&conn, cabinet_id)?;
+    crate::services::file_ops_service::create_folder(&root, &dir, &name)
+}
+
+/// 把条目移动/复制到关联文件夹内的目标目录（mode: move | copy）。
+#[tauri::command(async)]
+pub fn transfer_cabinet_entries(
+    db: State<Database>,
+    cabinet_id: i64,
+    paths: Vec<String>,
+    target_dir: String,
+    mode: String,
+) -> Result<crate::services::file_ops_service::TransferResult, String> {
+    let conn = db.get_conn();
+    let root = cabinet_root(&conn, cabinet_id)?;
+    crate::services::file_ops_service::transfer_entries(&root, paths, &target_dir, &mode)
+}

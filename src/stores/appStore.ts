@@ -261,6 +261,8 @@ interface AppState {
   batchRenameOpen: boolean;
   /** 最近一次批量重命名成功项的原名，供撤销使用；仅存内存，重启后清空 */
   lastBatchRename: Array<{ id: number; oldName: string }> | null;
+  /** 关联文件夹内的「剪切 / 复制」剪贴板（内部，不走系统剪贴板） */
+  fileClipboard: { mode: "cut" | "copy"; paths: string[]; cabinetId: number } | null;
   /** 状态栏 / 右键 / 命令面板共用的失效项目复核弹窗 */
   missingReviewOpen: boolean;
   /** 自动与手动找回共用的候选列表；代数用于丢弃过期扫描结果 */
@@ -321,6 +323,9 @@ interface AppState {
   setBatchAddTagOpen: (open: boolean) => void;
   setBatchRenameOpen: (open: boolean) => void;
   setLastBatchRename: (entries: Array<{ id: number; oldName: string }> | null) => void;
+  setFileClipboard: (
+    value: { mode: "cut" | "copy"; paths: string[]; cabinetId: number } | null,
+  ) => void;
   setMissingReviewOpen: (open: boolean) => void;
   beginRelocateScan: () => number;
   applyRelocateScanResult: (gen: number, candidates: db.RelocateCandidate[]) => void;
@@ -395,6 +400,7 @@ export const useAppStore = create<AppState>((set, get) => {
   batchAddTagOpen: false,
   batchRenameOpen: false,
   lastBatchRename: null,
+  fileClipboard: null,
   activityNotice: null,
   missingReviewOpen: false,
   relocateScanGen: 0,
@@ -594,6 +600,7 @@ export const useAppStore = create<AppState>((set, get) => {
   setBatchAddTagOpen: (open) => set((state) => state.batchAddTagOpen === open ? state : { batchAddTagOpen: open }),
   setBatchRenameOpen: (open) => set((state) => state.batchRenameOpen === open ? state : { batchRenameOpen: open }),
   setLastBatchRename: (entries) => set({ lastBatchRename: entries && entries.length > 0 ? entries : null }),
+  setFileClipboard: (value) => set({ fileClipboard: value }),
   setMissingReviewOpen: (open) => set((state) => state.missingReviewOpen === open ? state : { missingReviewOpen: open }),
   beginRelocateScan: () => {
     const gen = get().relocateScanGen + 1;

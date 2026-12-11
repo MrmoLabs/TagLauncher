@@ -726,8 +726,19 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       };
     case "prepare_video_preview":
       throw new Error("演示模式不支持视频处理（需要本机 ffmpeg）");
-    case "folder_tag_target_count": {
-      const folder = requireItem(num(args.id));
+    case "create_folder_in_cabinet": {
+      const cabinet = requireCabinet(num(args.cabinetId));
+      if (!cabinet.folder_path) throw new Error("该文件柜没有绑定磁盘文件夹，不能直接管理文件");
+      const name = str(args.name).trim() || "新建文件夹";
+      return `${str(args.dir)}\\${name}`;
+    }
+    case "transfer_cabinet_entries": {
+      const cabinet = requireCabinet(num(args.cabinetId));
+      if (!cabinet.folder_path) throw new Error("该文件柜没有绑定磁盘文件夹，不能直接管理文件");
+      const paths = Array.isArray(args.paths) ? (args.paths as string[]) : [];
+      return { done: paths.length, failed: [] };
+    }
+    case "folder_tag_target_count": {      const folder = requireItem(num(args.id));
       if (folder.type !== "folder") return 0;
       return state.items.filter(
         (item) => item.id !== folder.id && isUnderDir(item.path, folder.path),

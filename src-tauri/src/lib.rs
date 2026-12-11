@@ -692,6 +692,8 @@ pub fn run() {
             remove_items_from_cabinet,
             get_cabinet_items,
             get_cabinet_item_counts,
+            create_folder_in_cabinet,
+            transfer_cabinet_entries,
             // 同义词
             read_synonyms,
             // 设置

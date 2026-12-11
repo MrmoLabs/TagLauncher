@@ -19,6 +19,7 @@ import { RenameDialog } from "./components/RenameDialog";
 import { BatchRenameDialog } from "./components/BatchRenameDialog";
 import { AddFolderImportDialog } from "./components/AddFolderImportDialog";
 import { FolderImportProgress } from "./components/FolderImportProgress";
+import { NewFolderDialog } from "./components/NewFolderDialog";
 import { AiTaggingModal } from "./components/AiTaggingModal";
 import { StatusBar } from "./components/StatusBar";
 import { TagFilterBar } from "./components/TagFilterBar";
@@ -64,6 +65,7 @@ const WelcomeModal = lazy(() => import("./components/WelcomeModal").then((module
 const SettingsPanel = lazy(() => import("./components/SettingsPanel").then((module) => ({ default: module.SettingsPanel })));
 const CommandPalette = lazy(() => import("./components/CommandPalette").then((module) => ({ default: module.CommandPalette })));
 const QuickPreview = lazy(() => import("./components/QuickPreview").then((module) => ({ default: module.QuickPreview })));
+const PreviewPane = lazy(() => import("./components/PreviewPane").then((module) => ({ default: module.PreviewPane })));
 const ShortcutsHelp = lazy(() => import("./components/ShortcutsHelp").then((module) => ({ default: module.ShortcutsHelp })));
 const TagGraphView = lazy(() => import("./components/TagGraphView").then((module) => ({ default: module.TagGraphView })));
 
@@ -196,6 +198,9 @@ function App() {
     [view.ids, selectedItemIds],
   );
   const { items: selectedItems, settled: selectedItemsSettled } = useLoadedItemsState(view, orderedSelectedIds, dataEpoch);
+  // 预览窗格跟随单选：多选/无选中时显示占位
+  const paneItemId = orderedSelectedIds.length === 1 ? orderedSelectedIds[0] : null;
+  const { item: paneItem } = useLoadedItemState(view, paneItemId, dataEpoch);
   const resolveSelectedItems = useCallback(async () => {
     if (orderedSelectedIds.length === 0) return [];
     if (selectedItemsSettled) return selectedItems;
@@ -222,6 +227,27 @@ function App() {
   const recentLaunchRef = useRef<Map<number, number>>(new Map());
   const [showSettings, setShowSettings] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const fileClipboard = useAppStore((state) => state.fileClipboard);
+  // 右侧常驻预览窗格（类似资源管理器）：默认关，打开后随单选即时切换
+  const [previewPaneOpen, setPreviewPaneOpen] = useState(() => {
+    try {
+      return localStorage.getItem("taglauncher.preview_pane") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const togglePreviewPane = useCallback(() => {
+    setPreviewPaneOpen((open) => {
+      const next = !open;
+      try {
+        localStorage.setItem("taglauncher.preview_pane", next ? "1" : "0");
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
   const { migration, dismissMigration } = useVersionCheck();
   // 启动期后台维护：在线更新检查（24h 节流）+ 自动云备份（需在设置中开启）
   useStartupMaintenance();
@@ -420,6 +446,76 @@ function App() {
   const handleSelectItems = useCallback((itemIds: number[]) => {
     setSelectedItemIds(itemIds);
   }, []);
+
+  // ---- 关联文件夹内的文件操作（新建 / 剪切 / 复制 / 粘贴） ----
+  const linkedCabinetId = selectedCabinetLinked ? selectedCabinetId : null;
+  const linkedCabinetFolder = cabinets.find((cabinet) => cabinet.id === selectedCabinetId)?.folder_path ?? null;
+  const linkedCurrentDir = linkedCabinetId !== null ? (browseDir ?? linkedCabinetFolder) : null;
+  const linkedParentLabel = linkedCurrentDir
+    ? linkedCurrentDir.split(/[\\/]/).filter(Boolean).pop() ?? linkedCurrentDir
+    : "关联文件夹";
+
+  const refreshAfterFileOp = useCallback(() => {
+    // 立即对账（移动可被文件 ID 追踪），再等监视同步把新文件纳入库
+    handleManualRefresh();
+    window.setTimeout(() => {
+      void refresh();
+    }, 1200);
+  }, [handleManualRefresh, refresh]);
+
+  const handleCreateFolder = useCallback(
+    async (name: string) => {
+      if (linkedCabinetId === null || !linkedCurrentDir) throw new Error("当前不在关联文件夹里");
+      await db.createFolderInCabinet(linkedCabinetId, linkedCurrentDir, name);
+      showToast(`已创建文件夹「${name}」，正在同步…`, "success");
+      refreshAfterFileOp();
+    },
+    [linkedCabinetId, linkedCurrentDir, refreshAfterFileOp],
+  );
+
+  const handleClipboardFiles = useCallback(
+    (mode: "cut" | "copy") => {
+      if (linkedCabinetId === null) return;
+      const paths = selectedItems.map((item) => item.path);
+      if (paths.length === 0) return;
+      useAppStore.getState().setFileClipboard({ mode, paths, cabinetId: linkedCabinetId });
+      showToast(
+        mode === "cut"
+          ? `已剪切 ${paths.length} 项：进入目标文件夹后点「粘贴」`
+          : `已复制 ${paths.length} 项：进入目标文件夹后点「粘贴」`,
+        "info",
+      );
+    },
+    [linkedCabinetId, selectedItems],
+  );
+
+  const handlePasteFiles = useCallback(async () => {
+    const clipboard = useAppStore.getState().fileClipboard;
+    if (linkedCabinetId === null || !linkedCurrentDir || !clipboard) return;
+    try {
+      const result = await db.transferCabinetEntries(
+        linkedCabinetId,
+        clipboard.paths,
+        linkedCurrentDir,
+        clipboard.mode === "cut" ? "move" : "copy",
+      );
+      if (result.done > 0) {
+        showToast(
+          clipboard.mode === "cut" ? `已移动 ${result.done} 项` : `已复制 ${result.done} 项`,
+          "success",
+        );
+      }
+      if (result.failed.length > 0) {
+        showToast(`${result.failed.length} 项失败：${result.failed[0].error}`, "warning");
+      }
+      if (clipboard.mode === "cut" && result.failed.length === 0) {
+        useAppStore.getState().setFileClipboard(null);
+      }
+      refreshAfterFileOp();
+    } catch (error) {
+      showToast(`粘贴失败：${error instanceof Error ? error.message : String(error)}`, "error");
+    }
+  }, [linkedCabinetId, linkedCurrentDir, refreshAfterFileOp]);
 
   // 复选集合的批量动作 + 可移除标签并集。
   const {
@@ -667,6 +763,16 @@ function App() {
             pending={cabinetPending}
             browseDir={browseDir}
             missingIds={linkedMissingIds}
+            previewPaneOpen={previewPaneOpen}
+            onTogglePreviewPane={togglePreviewPane}
+            linkedFileActions={selectedCabinetLinked ? {
+              selectedCount: selectedItems.length,
+              clipboardMode: fileClipboard?.mode ?? null,
+              onCreateFolder: () => setNewFolderOpen(true),
+              onCut: () => handleClipboardFiles("cut"),
+              onCopy: () => handleClipboardFiles("copy"),
+              onPaste: () => { void handlePasteFiles(); },
+            } : undefined}
             onCleanMissing={(ids) => { void requestBatchRemoveFromApp({ itemIds: ids, forceDialog: true }); }}
             onClearRecent={() => {
               void ask("清除全部对象的最近使用记录？默认排序将不再参考使用时间。", { title: "清除最近使用", kind: "warning" })
@@ -674,6 +780,8 @@ function App() {
                 .catch(() => {});
             }}
           />}
+        <div className="flex min-h-0 min-w-0 flex-1">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* 加载失败且本地无任何缓存时渲染可重试的错误面板；有缓存时保留旧列表，
             失败已由 toast 提示，避免把可用数据替换成错误页。 */}
         {loadError && !loading && libraryTotal === 0 ? (
@@ -719,6 +827,20 @@ function App() {
           onSelectAll={() => setSelectedItemIds([...view.ids])}
           onClearSelection={() => setSelectedItemIds([])}
         />
+          </div>
+          {previewPaneOpen && (
+            <Suspense fallback={null}>
+              <PreviewPane
+                item={paneItem}
+                onLaunch={(id) => { void handleOpenItem(id); }}
+                onAddItems={requestAddPaths}
+                onTagSelect={(tagId) => useAppStore.getState().setSelectedTagIds([tagId])}
+                onEditTags={(id) => useAppStore.getState().setTagEditorItemId(id)}
+                onClose={togglePreviewPane}
+              />
+            </Suspense>
+          )}
+        </div>
         <StatusBar
           missingCount={missingIds.length}
           missingItems={missingItems}
@@ -823,6 +945,13 @@ function App() {
       </Suspense>
       <RemoveFromAppConfirmDialog {...removeDialog} />
       <AddFolderImportDialog {...folderImportDialog} />
+      {newFolderOpen && (
+        <NewFolderDialog
+          parentLabel={linkedParentLabel}
+          onSubmit={handleCreateFolder}
+          onClose={() => setNewFolderOpen(false)}
+        />
+      )}
       {importProgress && <FolderImportProgress state={importProgress} onCancel={cancelImport} />}
       <Suspense fallback={null}>
         {showSettings && <SettingsPanel open onClose={() => setShowSettings(false)} />}
