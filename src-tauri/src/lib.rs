@@ -637,6 +637,7 @@ pub fn run() {
             list_object_directory,
             open_object_path,
             get_audio_preview,
+            probe_video_playback,
             prepare_video_preview,
             folder_tag_target_count,
             apply_folder_item_tags,

@@ -1,13 +1,16 @@
 // ============================================================================
-// services/video_preview_service.rs — 应用内播放不支持的视频格式（转码兜底）
+// services/video_preview_service.rs — 应用内播放不支持的视频容器
 // ============================================================================
-// WebView2（Chromium）只解 mp4/webm 这类容器，mkv / avi / rmvb 等即使装了系统
-// 解码器也放不出来。这里用外部 ffmpeg 把源文件转成 H.264/AAC 的 mp4 放进缓存目录，
-// 再把缓存文件交给前端 <video>，从而让这些格式也能在预览窗里直接播放。
+// WebView2（Chromium）只解 mp4/webm 容器。mkv / mov / ts / flv 等常见容器里的
+// 编码往往本身就能解（H.264+AAC），只是「壳」不对 —— 这类文件用 ffmpeg 直接
+// `-c copy` 换壳（remux），耗时通常在 1 秒内且无损。
 //
-// ffmpeg 解析顺序：环境变量 TAGLAUNCHER_FFMPEG → 程序同级 ffmpeg(.exe) →
-// 同级 tools/ffmpeg(.exe) → PATH。没装时给出可读的中文错误，前端据此提示
-// 「用外部播放器打开」，不影响其他格式的预览。
+// 只有编码本身 WebView 解不了的（RMVB/RealVideo、DivX/Xvid、WMV、10bit H.264…）
+// 才需要真正重编码。这类由前端先探测、默认引导用外部播放器，用户明确选择后
+// 才走转码（可取消、带进度）。
+//
+// ffmpeg/ffprobe 解析顺序：环境变量 TAGLAUNCHER_FFMPEG → 程序同级 → 同级 tools/
+// → PATH。没装时给出可读提示，不影响其他格式预览。
 // ============================================================================
 
 use serde::Serialize;
@@ -25,13 +28,30 @@ use crate::services::asset_scope;
 pub const PROGRESS_EVENT: &str = "video-preview-progress";
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct VideoPreviewInfo {
-    /// 可交给 WebView 的本地路径：命中缓存/转码完成时是缓存 mp4，否则回退源文件
+    /// 可交给 WebView 的本地路径：命中缓存/处理完成时是缓存文件
     pub path: String,
-    /// 是否经过转码（转码结果与源文件不同）
+    /// 是否经过处理（结果与源文件不同）
     pub converted: bool,
     /// 本次是否直接命中已有缓存
     pub from_cache: bool,
+    /// "remux"（换壳）或 "transcode"（重编码）
+    pub mode: String,
+}
+
+/// 探测结果：前端据此决定「直接换壳播放 / 引导外部播放器 / 用户主动转码」。
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoProbeInfo {
+    /// "remux"：能无损换壳；"reencode"：编码不受支持，需重编码；"unavailable"：缺工具
+    pub mode: String,
+    pub video_codec: Option<String>,
+    pub audio_codec: Option<String>,
+    /// 建议的容器（remux 时有效）
+    pub container: Option<String>,
+    /// 可读说明（reencode / unavailable 时给用户看）
+    pub detail: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -65,23 +85,166 @@ impl TargetFormat {
     }
 }
 
-/// 准备可播放的视频路径：优先命中缓存，否则调用 ffmpeg 转码。
+/// 无损换壳方案：目标容器 + 音频是否可原样复制。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RemuxPlan {
+    container: TargetFormat,
+    copy_audio: bool,
+    mode_key: &'static str,
+}
+
+#[derive(Debug, Default)]
+struct ProbeStreams {
+    video_codec: Option<String>,
+    pixel_format: Option<String>,
+    audio_codec: Option<String>,
+}
+
+impl ProbeStreams {
+    fn video_label(&self) -> Option<String> {
+        self.video_codec.clone()
+    }
+}
+
+/// WebView（Chromium）可解的编码 → 能否无损换壳到 mp4/webm。
+/// 10bit/12bit H.264、MPEG-4 Part 2、RealVideo、WMV 等一律需要重编码。
+fn remux_plan_for(streams: &ProbeStreams) -> Option<RemuxPlan> {
+    let video = streams.video_codec.as_deref()?.to_ascii_lowercase();
+    let audio = streams.audio_codec.as_deref().map(|a| a.to_ascii_lowercase());
+    if streams
+        .pixel_format
+        .as_deref()
+        .map(|pix| pix.contains("10") || pix.contains("12") || pix.contains("16"))
+        .unwrap_or(false)
+    {
+        return None;
+    }
+    match video.as_str() {
+        "h264" => {
+            let copy_audio = match audio.as_deref() {
+                None => true,
+                Some("aac") | Some("mp3") => true,
+                _ => false,
+            };
+            Some(RemuxPlan {
+                container: TargetFormat::Mp4,
+                copy_audio,
+                mode_key: "remux-mp4",
+            })
+        }
+        "vp8" | "vp9" | "av1" => {
+            let copy_audio = match audio.as_deref() {
+                None => true,
+                Some("opus") | Some("vorbis") => true,
+                _ => false,
+            };
+            Some(RemuxPlan {
+                container: TargetFormat::Webm,
+                copy_audio,
+                mode_key: "remux-webm",
+            })
+        }
+        _ => None,
+    }
+}
+
+/// 探测编码：判断能否换壳、需要重编码，或工具缺失。
+pub fn probe_video_playback(path: &str) -> Result<VideoProbeInfo, String> {
+    let source = PathBuf::from(path.trim());
+    if !source.is_file() {
+        return Err("找不到视频文件，可能已被移动或删除".to_string());
+    }
+    let Some(ffmpeg) = resolve_ffmpeg() else {
+        return Ok(VideoProbeInfo {
+            mode: "unavailable".into(),
+            video_codec: None,
+            audio_codec: None,
+            container: None,
+            detail: Some("未检测到 ffmpeg，无法在应用内处理该格式".to_string()),
+        });
+    };
+    let Some(ffprobe) = resolve_ffprobe(&ffmpeg) else {
+        return Ok(VideoProbeInfo {
+            mode: "unavailable".into(),
+            video_codec: None,
+            audio_codec: None,
+            container: None,
+            detail: Some("未检测到 ffprobe，无法判断该格式是否能直接播放".to_string()),
+        });
+    };
+
+    let streams = probe_streams(&ffprobe, &source)?;
+    match remux_plan_for(&streams) {
+        Some(plan) => Ok(VideoProbeInfo {
+            mode: "remux".into(),
+            video_codec: streams.video_label(),
+            audio_codec: streams.audio_codec.clone(),
+            container: Some(plan.container.extension().to_string()),
+            detail: None,
+        }),
+        None => {
+            let codec = streams
+                .video_label()
+                .unwrap_or_else(|| "未知编码".to_string());
+            Ok(VideoProbeInfo {
+                mode: "reencode".into(),
+                video_codec: Some(codec.clone()),
+                audio_codec: streams.audio_codec.clone(),
+                container: None,
+                detail: Some(format!(
+                    "该文件的视频编码（{codec}）无法在应用内直接解码，需要重新编码；也可以直接用外部播放器打开"
+                )),
+            })
+        }
+    }
+}
+
+/// 准备可播放的视频路径：能换壳就换壳（秒级、无损），否则按需转码。
+/// `allow_transcode = false` 时只做无损换壳，遇到必须重编码的编码直接报错。
 pub fn prepare_video_preview(
     app: &AppHandle,
     path: &str,
     format: TargetFormat,
+    allow_transcode: bool,
 ) -> Result<VideoPreviewInfo, String> {
     let source = PathBuf::from(path.trim());
     if !source.is_file() {
         return Err("找不到视频文件，可能已被移动或删除".to_string());
     }
 
-    let cache_dir = video_cache_dir(app)?;
-    let target = cache_dir.join(format!(
-        "{}.{}",
-        cache_key(&source, format)?,
-        format.extension()
-    ));
+    let ffmpeg = resolve_ffmpeg().ok_or_else(|| {
+        "未找到 ffmpeg，无法在应用内播放该格式。安装 ffmpeg 并放进程序目录（或 PATH）后重试，或用底栏「打开」调用外部播放器。".to_string()
+    })?;
+
+    let remux = if allow_transcode {
+        None
+    } else {
+        let ffprobe = resolve_ffprobe(&ffmpeg).ok_or_else(|| {
+            "缺少 ffprobe，无法判断该格式是否能直接播放；可以用外部播放器，或安装完整 ffmpeg 后重试。"
+                .to_string()
+        })?;
+        let streams = probe_streams(&ffprobe, &source)?;
+        match remux_plan_for(&streams) {
+            Some(plan) => Some(plan),
+            None => {
+                return Err(
+                    "该格式需要重新编码后才能应用内播放；请用外部播放器打开，或选择「在应用内转码播放」。"
+                        .to_string(),
+                )
+            }
+        }
+    };
+
+    let (target, mode) = match remux {
+        Some(plan) => (
+            cache_file(app, &source, plan.container, plan.mode_key)?,
+            "remux",
+        ),
+        None => (
+            cache_file(app, &source, format, "transcode")?,
+            "transcode",
+        ),
+    };
 
     if is_usable_file(&target) {
         asset_scope::allow_file_path(app, &target);
@@ -89,20 +252,35 @@ pub fn prepare_video_preview(
             path: target.to_string_lossy().into_owned(),
             converted: true,
             from_cache: true,
+            mode: mode.to_string(),
         });
     }
 
-    let ffmpeg = resolve_ffmpeg().ok_or_else(|| {
-        "未找到 ffmpeg，无法在应用内播放该格式。安装 ffmpeg 并放进程序目录（或 PATH）后重试，或用底栏「打开」调用外部播放器。".to_string()
-    })?;
-
-    transcode(app, &ffmpeg, &source, &target, format)?;
+    match remux {
+        Some(plan) => remux_streams(app, &ffmpeg, &source, &target, plan)?,
+        None => transcode(app, &ffmpeg, &source, &target, format)?,
+    }
     asset_scope::allow_file_path(app, &target);
     Ok(VideoPreviewInfo {
         path: target.to_string_lossy().into_owned(),
         converted: true,
         from_cache: false,
+        mode: mode.to_string(),
     })
+}
+
+fn cache_file(
+    app: &AppHandle,
+    source: &Path,
+    container: TargetFormat,
+    mode: &str,
+) -> Result<PathBuf, String> {
+    let dir = video_cache_dir(app)?;
+    Ok(dir.join(format!(
+        "{}.{}",
+        cache_key(source, container, mode)?,
+        container.extension()
+    )))
 }
 
 fn video_cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -116,13 +294,15 @@ fn video_cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// 源文件指纹：路径 + 大小 + 修改时间 + 目标容器。改名/内容变化会让旧缓存自然失效。
-fn cache_key(source: &Path, format: TargetFormat) -> Result<String, String> {
+/// 源文件指纹：路径 + 大小 + 修改时间 + 目标容器 + 处理方式。
+/// 改名/内容变化会让旧缓存自然失效；换壳与转码结果互不覆盖。
+fn cache_key(source: &Path, format: TargetFormat, mode: &str) -> Result<String, String> {
     let meta = std::fs::metadata(source).map_err(|e| e.to_string())?;
     let mut hasher = DefaultHasher::new();
     source.to_string_lossy().to_lowercase().hash(&mut hasher);
     meta.len().hash(&mut hasher);
     format.extension().hash(&mut hasher);
+    mode.hash(&mut hasher);
     let modified = meta
         .modified()
         .ok()
@@ -190,6 +370,159 @@ pub fn resolve_ffmpeg() -> Option<PathBuf> {
     None
 }
 
+/// 定位 ffprobe：优先用 ffmpeg 同目录，其次 PATH。
+fn resolve_ffprobe(ffmpeg: &Path) -> Option<PathBuf> {
+    let exe_name = if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" };
+    if let Some(dir) = ffmpeg.parent() {
+        let sibling = dir.join(exe_name);
+        if sibling.is_file() {
+            return Some(sibling);
+        }
+    }
+    let mut probe_cmd = Command::new(if cfg!(windows) { "where" } else { "which" });
+    probe_cmd.arg(exe_name);
+    let probe = quiet(&mut probe_cmd).output().ok()?;
+    if probe.status.success() {
+        let first = String::from_utf8_lossy(&probe.stdout)
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .map(PathBuf::from)?;
+        if first.is_file() {
+            return Some(first);
+        }
+    }
+    None
+}
+
+/// 用 ffprobe 读首路视频/音频的编码名与像素格式（换壳判定只需要这些）。
+fn probe_streams(ffprobe: &Path, source: &Path) -> Result<ProbeStreams, String> {
+    let mut cmd = Command::new(ffprobe);
+    cmd.args([
+        "-v",
+        "error",
+        "-show_entries",
+        "stream=codec_type,codec_name,pix_fmt",
+        "-of",
+        "json",
+    ])
+    .arg(source);
+    let output = quiet(&mut cmd)
+        .output()
+        .map_err(|e| format!("无法运行 ffprobe：{e}"))?;
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        let line = detail
+            .lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or("ffprobe 读取失败")
+            .trim();
+        return Err(format!("无法读取视频信息：{line}"));
+    }
+    let json: serde_json::Value =
+        serde_json::from_slice(&output.stdout).map_err(|e| format!("解析视频信息失败：{e}"))?;
+    let mut streams = ProbeStreams::default();
+    if let Some(list) = json.get("streams").and_then(|v| v.as_array()) {
+        for stream in list {
+            match stream.get("codec_type").and_then(|v| v.as_str()) {
+                Some("video") if streams.video_codec.is_none() => {
+                    streams.video_codec = stream
+                        .get("codec_name")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string);
+                    streams.pixel_format = stream
+                        .get("pix_fmt")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string);
+                }
+                Some("audio") if streams.audio_codec.is_none() => {
+                    streams.audio_codec = stream
+                        .get("codec_name")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string);
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(streams)
+}
+
+/// 无损换壳：视频原样复制，音频能复制就复制，否则只重编码音频（仍然很快）。
+fn remux_streams(
+    _app: &AppHandle,
+    ffmpeg: &Path,
+    source: &Path,
+    target: &Path,
+    plan: RemuxPlan,
+) -> Result<(), String> {
+    let temp = target.with_extension("part");
+    // 输出格式由 -f 显式指定：临时文件名没有媒体扩展名，ffmpeg 无法自行推断
+    let output_format = match plan.container {
+        TargetFormat::Mp4 => "mp4",
+        TargetFormat::Webm => "webm",
+    };
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-y"])
+        .arg("-i")
+        .arg(source)
+        .args(["-map", "0:v:0?", "-map", "0:a:0?", "-sn", "-dn"])
+        .args(["-c:v", "copy"]);
+    if plan.copy_audio {
+        cmd.args(["-c:a", "copy"]);
+    } else {
+        match plan.container {
+            TargetFormat::Mp4 => cmd.args(["-c:a", "aac", "-b:a", "160k"]),
+            TargetFormat::Webm => cmd.args(["-c:a", "libopus", "-b:a", "96k"]),
+        };
+    }
+    if plan.container == TargetFormat::Mp4 {
+        cmd.args(["-movflags", "+faststart"]);
+    }
+    cmd.args(["-f", output_format])
+        .arg(&temp)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+
+    let output = quiet(&mut cmd)
+        .output()
+        .map_err(|e| format!("无法启动 ffmpeg：{e}"))?;
+    if !output.status.success() || !is_usable_file(&temp) {
+        let _ = std::fs::remove_file(&temp);
+        let detail = String::from_utf8_lossy(&output.stderr);
+        let line = detail
+            .lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or("未知错误")
+            .trim()
+            .to_string();
+        log::warn!("视频换壳失败（{:?}）：{}", target, line);
+        return Err(format!("无损换壳失败：{line}"));
+    }
+
+    if let Err(reason) = validate_output(ffmpeg, &temp) {
+        let _ = std::fs::remove_file(&temp);
+        log::warn!("视频换壳产物校验失败（{:?}）：{}", target, reason);
+        return Err(format!("换壳产物不可播放（{reason}）"));
+    }
+
+    std::fs::rename(&temp, target).map_err(|e| {
+        let _ = std::fs::remove_file(&temp);
+        format!("写入缓存失败：{e}")
+    })?;
+    if let Ok(meta) = std::fs::metadata(target) {
+        log::info!(
+            "视频换壳完成 {:?} → {:?}（{} 字节）",
+            source,
+            target,
+            meta.len()
+        );
+    }
+    Ok(())
+}
+
 /// 输出分辨率上限：1080p。超过的 4K/8K 片源规模过大，WebView 解码与转码耗时都不可接受，
 /// 且高分辨率片源常带 H.264 level 5.1+，WebView 不一定能解。
 const MAX_OUTPUT_WIDTH: u32 = 1920;
@@ -228,6 +561,7 @@ fn transcode(
                 "-c:a", "aac",
                 "-b:a", "160k",
                 "-movflags", "+faststart",
+                "-f", "mp4",
             ]);
         }
         TargetFormat::Webm => {
@@ -409,20 +743,54 @@ mod tests {
         std::fs::write(&a, b"x").unwrap();
         std::fs::write(&b, b"x").unwrap();
         assert_ne!(
-            cache_key(&a, TargetFormat::Mp4).unwrap(),
-            cache_key(&b, TargetFormat::Mp4).unwrap()
+            cache_key(&a, TargetFormat::Mp4, "transcode").unwrap(),
+            cache_key(&b, TargetFormat::Mp4, "transcode").unwrap()
         );
 
-        let before = cache_key(&a, TargetFormat::Mp4).unwrap();
+        let before = cache_key(&a, TargetFormat::Mp4, "transcode").unwrap();
         std::fs::write(&a, b"xx").unwrap();
-        assert_ne!(before, cache_key(&a, TargetFormat::Mp4).unwrap());
+        assert_ne!(before, cache_key(&a, TargetFormat::Mp4, "transcode").unwrap());
         // 容器不同 → 不同缓存
         assert_ne!(
-            cache_key(&a, TargetFormat::Mp4).unwrap(),
-            cache_key(&a, TargetFormat::Webm).unwrap()
+            cache_key(&a, TargetFormat::Mp4, "transcode").unwrap(),
+            cache_key(&a, TargetFormat::Webm, "transcode").unwrap()
+        );
+        // 换壳与转码产物互不覆盖
+        assert_ne!(
+            cache_key(&a, TargetFormat::Mp4, "transcode").unwrap(),
+            cache_key(&a, TargetFormat::Mp4, "remux-mp4").unwrap()
         );
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remux_plan_by_codec_and_pixel_format() {
+        let s = |v: &str, pix: Option<&str>, a: Option<&str>| ProbeStreams {
+            video_codec: Some(v.to_string()),
+            pixel_format: pix.map(str::to_string),
+            audio_codec: a.map(str::to_string),
+        };
+        // H.264 + AAC → mp4 直通
+        let plan = remux_plan_for(&s("h264", Some("yuv420p"), Some("aac"))).unwrap();
+        assert_eq!(plan.container, TargetFormat::Mp4);
+        assert!(plan.copy_audio);
+        // H.264 + AC3 → 视频复制、音频转 AAC
+        let plan = remux_plan_for(&s("h264", Some("yuv420p"), Some("ac3"))).unwrap();
+        assert!(!plan.copy_audio);
+        // VP9 + Opus → webm 直通
+        let plan = remux_plan_for(&s("vp9", Some("yuv420p"), Some("opus"))).unwrap();
+        assert_eq!(plan.container, TargetFormat::Webm);
+        assert!(plan.copy_audio);
+        // 10bit H.264 → 不能复制
+        assert!(remux_plan_for(&s("h264", Some("yuv420p10le"), Some("aac"))).is_none());
+        // DivX/Xvid/MPEG-4 Part 2 / RealVideo / WMV / HEVC → 都要重编码
+        for codec in ["mpeg4", "msmpeg4v3", "rv40", "wmv3", "hevc"] {
+            assert!(
+                remux_plan_for(&s(codec, Some("yuv420p"), None)).is_none(),
+                "{codec} 不应被判为可换壳"
+            );
+        }
     }
 
     #[test]

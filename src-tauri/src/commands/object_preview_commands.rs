@@ -40,8 +40,21 @@ pub fn get_audio_preview(
     object_preview_service::get_audio_preview(&path)
 }
 
-/// 把 WebView 放不出来的视频（mkv / avi / rmvb 等）转成缓存 mp4 后返回本地路径。
-/// 转码耗时，放到阻塞线程池；进度经 `video-preview-progress` 事件推送。
+/// 探测视频能不能无损换壳播放（ffprobe；毫秒级）。前端据此决定自动换壳、
+/// 还是引导用户用外部播放器 / 主动转码。
+#[tauri::command(async)]
+pub fn probe_video_playback(
+    app: AppHandle,
+    db: State<Database>,
+    index: State<SearchIndex>,
+    path: String,
+) -> Result<video_preview_service::VideoProbeInfo, String> {
+    allow_preview(&app, &db, &index, &path)?;
+    video_preview_service::probe_video_playback(&path)
+}
+
+/// 把 WebView 放不出来的视频转换成缓存文件后返回本地路径。
+/// 默认只做无损换壳；`allowTranscode=true` 时才真正重编码（慢，由用户主动选择）。
 #[tauri::command]
 pub async fn prepare_video_preview(
     app: AppHandle,
@@ -49,12 +62,14 @@ pub async fn prepare_video_preview(
     index: State<'_, SearchIndex>,
     path: String,
     format: Option<String>,
+    allow_transcode: Option<bool>,
 ) -> Result<video_preview_service::VideoPreviewInfo, String> {
     allow_preview(&app, &db, &index, &path)?;
     let app_handle = app.clone();
     let target_format = video_preview_service::TargetFormat::parse(format.as_deref());
+    let allow_transcode = allow_transcode.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || {
-        video_preview_service::prepare_video_preview(&app_handle, &path, target_format)
+        video_preview_service::prepare_video_preview(&app_handle, &path, target_format, allow_transcode)
     })
     .await
     .map_err(|e| format!("转码任务异常：{e}"))?
