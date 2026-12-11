@@ -526,7 +526,10 @@ export function SearchBar({ onAddItems, onRefresh, onOpenAbout, onOpenSettings, 
                 className={`control-chip h-6 min-h-6 shrink-0 rounded-[var(--radius-sm)] border-0 px-2.5 text-[length:calc(13px*var(--ui-font-scale,1))] font-medium ${
                   typeFilter === filter.value ? "control-chip-active" : ""
                 }`}
-                title={typeFilter === filter.value && filter.value !== "all" ? "再次点击取消筛选" : filter.label}
+                title={
+                  filter.hint ??
+                  (typeFilter === filter.value && filter.value !== "all" ? "再次点击取消筛选" : filter.label)
+                }
               >
                 {filter.label}
               </button>

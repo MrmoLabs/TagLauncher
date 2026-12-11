@@ -10,6 +10,7 @@ import { vi } from "vitest";
 import { demoLibraryStats, demoView } from "../demo/demoView";
 import type { ViewQueryArgs } from "../lib/db";
 import type { SortMode, TypeFilter } from "../lib/itemQuery";
+import { itemMatchesType } from "../lib/itemQuery";
 import type { ItemWithTags } from "../types";
 
 const PINYIN: Record<string, string> = { xmwd: "项目文档", vsc: "Visual Studio Code" };
@@ -24,7 +25,7 @@ export function search(fake: FakeBackend, query: string, scope: number[] | null,
   const byId = new Map(fake.items.map((it) => [it.id, it]));
   const base = scope ? scope.map((id) => byId.get(id)).filter((it): it is ItemWithTags => !!it) : fake.items;
   return base
-    .filter((it) => (typeFilter && typeFilter !== "all" ? it.type === typeFilter : true))
+    .filter((it) => itemMatchesType(it, typeFilter as TypeFilter))
     .filter((it) => !(hideMissing && it.is_missing))
     .filter((it) => it.name.toLowerCase().includes(q) || PINYIN[q] === it.name)
     .map((it) => it.id);

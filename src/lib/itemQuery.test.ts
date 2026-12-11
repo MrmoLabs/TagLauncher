@@ -93,6 +93,19 @@ test("applyTypeFilter：all 返回原数组引用", () => {
   assert.equal(applyTypeFilter(items, "all"), items);
 });
 
+test("applyTypeFilter：未打标签只留一个标签都没有的对象（不限类型）", () => {
+  const items = [
+    { ...item({ id: 1, name: "a" }), tags: [] },
+    { ...item({ id: 2, name: "b", type: "image" }), tags: [] },
+    { ...item({ id: 3, name: "c" }), tags: [{ id: 9 }] },
+  ];
+  assert.deepEqual(applyTypeFilter(items as never[], "untagged").map((entry) => entry.id), [1, 2]);
+  assert.equal(itemMatchesType({ type: "video", tags: [] }, "untagged"), true);
+  assert.equal(itemMatchesType({ type: "video", tags: [{ id: 1 }] }, "untagged"), false);
+  // 没有 tags 字段的调用方（老口径）不当作未打标签，避免误判
+  assert.equal(itemMatchesType({ type: "video" }, "untagged"), false);
+});
+
 test("applyMissingFilter：关闭返回原数组引用，开启剔除失效项", () => {
   const items = [item({ id: 1, name: "a" }), { ...item({ id: 2, name: "b" }), is_missing: true }];
   assert.equal(applyMissingFilter(items, false), items);

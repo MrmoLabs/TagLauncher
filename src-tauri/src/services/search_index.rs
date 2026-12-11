@@ -1178,8 +1178,12 @@ impl Snapshot {
         };
         hits.into_iter()
             .filter(|e| {
-                engine::type_matches(&e.item_type, &params.type_filter)
-                    && !(params.hide_missing && e.is_missing)
+                let type_ok = if params.type_filter == "untagged" {
+                    e.is_untagged()
+                } else {
+                    engine::type_matches(&e.item_type, &params.type_filter)
+                };
+                type_ok && !(params.hide_missing && e.is_missing)
             })
             .map(|e| e.id)
             .collect()

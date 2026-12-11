@@ -575,6 +575,7 @@ pub fn run_view(
         .or(library_dir.as_deref())
         .map(dir_key);
     let all_types = params.type_filter.is_empty() || params.type_filter == "all";
+    let untagged_only = params.type_filter == "untagged";
     let hide_missing = params.hide_missing;
 
     let passes_all = |e: &ViewEntry| -> bool {
@@ -585,9 +586,14 @@ pub fn run_view(
             Some(k) => e.parent_key.as_ref() == k.as_str(),
             None => reveal_nested || !e.hide_from_all,
         };
-        layer_ok
-            && !(hide_missing && e.is_missing)
-            && (all_types || type_matches(&e.item_type, &params.type_filter))
+        let type_ok = all_types
+            || if untagged_only {
+                // 「未打标签」：按标签有无判定，不参与类型归类
+                e.tag_ids.is_empty()
+            } else {
+                type_matches(&e.item_type, &params.type_filter)
+            };
+        layer_ok && !(hide_missing && e.is_missing) && type_ok
     };
 
     let live = params.scope == Scope::Recent || params.sort_mode == "recent";

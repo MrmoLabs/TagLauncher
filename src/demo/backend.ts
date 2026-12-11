@@ -19,6 +19,7 @@ import { isUnderDir } from "../lib/cabinetBrowse";
 import { demoLibraryStats, demoView } from "./demoView";
 import { browseTargetForItem } from "../lib/nestedVisibility";
 import type { SortMode, TypeFilter } from "../lib/itemQuery";
+import { itemMatchesType } from "../lib/itemQuery";
 import { planUntrack, watchRootPaths } from "../lib/untrack";
 import { applySortOrder, compareSortOrder } from "../lib/sidebarOrder";
 import { cabinetDescendants, cabinetPathLabel } from "../lib/cabinetTree";
@@ -238,7 +239,7 @@ function demoSearch(query: string, scope: number[] | null, hideMissing: boolean,
   return base
     .filter((item) => {
       if (hideMissing && item.is_missing) return false;
-      if (typeFilter === "script" ? item.type !== "bat" && item.type !== "ps1" : typeFilter !== "all" && item.type !== typeFilter) return false;
+      if (!itemMatchesType({ type: item.type, tags: item.tagIds }, typeFilter as TypeFilter)) return false;
       if (!q) return true;
       const tags = item.tagIds.map((id) => state.tags.find((tag) => tag.id === id)?.name ?? "");
       return [item.name, item.alias ?? "", ...tags].some((text) => text.toLowerCase().includes(q));

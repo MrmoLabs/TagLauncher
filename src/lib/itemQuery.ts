@@ -41,8 +41,18 @@ export function isTagFilterMode(value: unknown): value is TagFilterMode {
   return value === "descendants" || value === "direct";
 }
 
-/** 类型筛选：脚本合并 bat+ps1，避免顶栏 chip 过多 */
-export type TypeFilter = "all" | "folder" | "image" | "audio" | "video" | "text" | "document" | "exe" | "script";
+/** 类型筛选：脚本合并 bat+ps1，避免顶栏 chip 过多；untagged 是「未打标签」状态筛选（不限类型） */
+export type TypeFilter =
+  | "all"
+  | "folder"
+  | "image"
+  | "audio"
+  | "video"
+  | "text"
+  | "document"
+  | "exe"
+  | "script"
+  | "untagged";
 
 export const SORT_OPTIONS: { value: SortMode; label: string; hint?: string }[] = [
   { value: "smart", label: "智能（收藏·最近）", hint: "收藏优先，其次最近使用，再按名称" },
@@ -58,7 +68,7 @@ export const SORT_OPTIONS: { value: SortMode; label: string; hint?: string }[] =
   { value: "type", label: "类型", hint: "按类型分组：文件夹、图片、音频、视频、文本、文档、程序、脚本" },
 ];
 
-export const TYPE_FILTERS: { value: TypeFilter; label: string }[] = [
+export const TYPE_FILTERS: { value: TypeFilter; label: string; hint?: string }[] = [
   { value: "all", label: "全部类型" },
   { value: "folder", label: "文件夹" },
   { value: "image", label: "图片" },
@@ -68,6 +78,7 @@ export const TYPE_FILTERS: { value: TypeFilter; label: string }[] = [
   { value: "document", label: "文档" },
   { value: "exe", label: "程序" },
   { value: "script", label: "脚本" },
+  { value: "untagged", label: "未打标签", hint: "只显示一个标签都没有的对象（不限类型）" },
 ];
 
 const TYPE_ORDER: Record<string, number> = {
@@ -123,7 +134,18 @@ export function isSortMode(value: unknown): value is SortMode {
 }
 
 export function isTypeFilter(value: unknown): value is TypeFilter {
-  return value === "all" || value === "folder" || value === "image" || value === "audio" || value === "video" || value === "text" || value === "document" || value === "exe" || value === "script";
+  return (
+    value === "all" ||
+    value === "folder" ||
+    value === "image" ||
+    value === "audio" ||
+    value === "video" ||
+    value === "text" ||
+    value === "document" ||
+    value === "exe" ||
+    value === "script" ||
+    value === "untagged"
+  );
 }
 
 /** 类型芯片再点一次回到「全部」，与筛选条、命令面板共用。 */
@@ -142,13 +164,21 @@ export function idsNeedingFavoriteToggle(items: { id: number; is_favorite: boole
   return items.filter((item) => item.is_favorite !== target).map((item) => item.id);
 }
 
-export function itemMatchesType(item: Pick<ItemWithTags, "type">, filter: TypeFilter): boolean {
+export function itemMatchesType(
+  item: Pick<ItemWithTags, "type"> & { tags?: readonly unknown[] },
+  filter: TypeFilter,
+): boolean {
   if (filter === "all") return true;
+  // 「未打标签」是状态口径：只按标签有无判定，不参与类型归类
+  if (filter === "untagged") return item.tags !== undefined && item.tags.length === 0;
   if (filter === "script") return item.type === "bat" || item.type === "ps1";
   return item.type === filter;
 }
 
-export function applyTypeFilter<T extends Pick<ItemWithTags, "type">>(items: T[], filter: TypeFilter): T[] {
+export function applyTypeFilter<T extends Pick<ItemWithTags, "type"> & { tags?: readonly unknown[] }>(
+  items: T[],
+  filter: TypeFilter,
+): T[] {
   if (filter === "all") return items;
   return items.filter((item) => itemMatchesType(item, filter));
 }

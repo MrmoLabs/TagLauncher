@@ -1372,6 +1372,11 @@ impl Text {
 }
 
 impl Entry {
+    /// 是否一个标签都没有（供「未打标签」状态筛选用）。
+    pub fn is_untagged(&self) -> bool {
+        self.tags.is_empty()
+    }
+
     /// 条目自身的堆上占用（不含共享的名称/标签字段）。
     pub fn heap_bytes(&self) -> usize {
         self.path_without_drive.len()
