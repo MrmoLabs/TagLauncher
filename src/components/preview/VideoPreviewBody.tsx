@@ -35,6 +35,14 @@ function fileExtension(path: string): string {
   return dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
 }
 
+function mediaErrorText(video: HTMLVideoElement | null): string {
+  const err = video?.error;
+  if (!err) return "";
+  const labels: Record<number, string> = { 1: "加载被中断", 2: "网络错误", 3: "解码失败", 4: "格式不支持" };
+  const label = labels[err.code] ?? "未知错误";
+  return err.message ? `错误码 ${err.code}（${label}）：${err.message}` : `错误码 ${err.code}（${label}）`;
+}
+
 export function VideoPreviewBody({
   item,
   info,
@@ -54,8 +62,10 @@ export function VideoPreviewBody({
   const [ready, setReady] = useState(false);
   const [duration, setDuration] = useState<number | null>(null);
   const [resolution, setResolution] = useState<string | null>(null);
+  // mp4 解不了（如系统缺 H.264 解码器）时自动再试一次 WebM（VP8/Opus，Chromium 自带软解）
+  const [attempt, setAttempt] = useState<"mp4" | "webm">("mp4");
 
-  // 转码：带上进度事件订阅，结束后把缓存 mp4 交给 <video>
+  // 转码：带上进度事件订阅，结束后把缓存文件交给 <video>
   useEffect(() => {
     if (phase !== "converting") return;
     let cancelled = false;
@@ -68,7 +78,7 @@ export function VideoPreviewBody({
 
     void (async () => {
       try {
-        const result = await db.prepareVideoPreview(item.path);
+        const result = await db.prepareVideoPreview(item.path, attempt);
         if (cancelled) return;
         const url = toAssetUrl(result.path);
         if (!url) throw new Error("无法生成可播放地址");
@@ -87,7 +97,7 @@ export function VideoPreviewBody({
       cancelled = true;
       void unlisten.then((off) => off?.()).catch(() => {});
     };
-  }, [phase, item.path]);
+  }, [phase, item.path, attempt]);
 
   const failed = phase === "failed";
 
@@ -108,20 +118,32 @@ export function VideoPreviewBody({
               if (label) setResolution(label);
               setReady(true);
             }}
-            onError={() => {
-              // 原文件直接播失败 → 自动转码一次；转码结果仍失败才认输
+            onError={(event) => {
+              const detail = mediaErrorText(event.currentTarget);
+              console.error("[preview] video error", { src, phase, attempt, detail });
+              // 原文件直接播失败 → 自动转码一次
               if (phase === "native") {
                 setSrc(null);
                 setReady(false);
                 setPhase("converting");
                 return;
               }
-              setError("转码后的文件仍无法播放，可用底栏「打开」调用外部播放器");
+              // mp4 转码结果解不了 → 再试 WebM（覆盖系统缺 H.264 解码器的机器）
+              if (attempt === "mp4") {
+                setSrc(null);
+                setReady(false);
+                setAttempt("webm");
+                setPhase("converting");
+                return;
+              }
+              setError(
+                `转码后的文件仍无法播放${detail ? `（${detail}）` : ""}，可用底栏「打开」调用外部播放器`,
+              );
               setPhase("failed");
             }}
           />
         )}
-        {phase === "converting" && <ConvertingChrome progress={progress} />}
+        {phase === "converting" && <ConvertingChrome progress={progress} compat={attempt === "webm"} />}
         {failed && <VideoFailChrome message={error} />}
       </div>
       <div className="preview-body-pad space-y-2">
@@ -139,7 +161,7 @@ export function VideoPreviewBody({
   );
 }
 
-function ConvertingChrome({ progress }: { progress: number | null }) {
+function ConvertingChrome({ progress, compat }: { progress: number | null; compat: boolean }) {
   return (
     <div className="preview-video-fail items-center justify-center gap-3 px-6 text-center" role="status">
       <LoaderCircle
@@ -149,9 +171,8 @@ function ConvertingChrome({ progress }: { progress: number | null }) {
         className="animate-spin text-[var(--accent-primary)]"
       />
       <p className="preview-video-fail-hint text-sm">
-        {progress != null
-          ? `正在转码以便在应用内播放… ${Math.round(progress * 100)}%`
-          : "正在转码以便在应用内播放…"}
+        {compat ? "正在转码为兼容格式" : "正在转码以便在应用内播放"}
+        {progress != null ? `… ${Math.round(progress * 100)}%` : "…"}
       </p>
       <p className="text-[length:calc(12px*var(--ui-font-scale,1))] text-[color-mix(in_srgb,var(--bg-elevated)_70%,transparent)]">
         首次播放需要等待；同一文件再次预览会直接用缓存

@@ -41,15 +41,47 @@ struct ProgressPayload<'a> {
     ratio: Option<f32>,
 }
 
+/// 输出容器：mp4（H.264/AAC，通常硬件解码最省 CPU）或 webm（VP8/Opus，
+/// 软件解码，用于 WebView 缺少 H.264 解码能力时兜底）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetFormat {
+    Mp4,
+    Webm,
+}
+
+impl TargetFormat {
+    pub fn parse(raw: Option<&str>) -> Self {
+        match raw.map(str::trim) {
+            Some(value) if value.eq_ignore_ascii_case("webm") => Self::Webm,
+            _ => Self::Mp4,
+        }
+    }
+
+    fn extension(self) -> &'static str {
+        match self {
+            Self::Mp4 => "mp4",
+            Self::Webm => "webm",
+        }
+    }
+}
+
 /// 准备可播放的视频路径：优先命中缓存，否则调用 ffmpeg 转码。
-pub fn prepare_video_preview(app: &AppHandle, path: &str) -> Result<VideoPreviewInfo, String> {
+pub fn prepare_video_preview(
+    app: &AppHandle,
+    path: &str,
+    format: TargetFormat,
+) -> Result<VideoPreviewInfo, String> {
     let source = PathBuf::from(path.trim());
     if !source.is_file() {
         return Err("找不到视频文件，可能已被移动或删除".to_string());
     }
 
     let cache_dir = video_cache_dir(app)?;
-    let target = cache_dir.join(format!("{}.mp4", cache_key(&source)?));
+    let target = cache_dir.join(format!(
+        "{}.{}",
+        cache_key(&source, format)?,
+        format.extension()
+    ));
 
     if is_usable_file(&target) {
         asset_scope::allow_file_path(app, &target);
@@ -64,7 +96,7 @@ pub fn prepare_video_preview(app: &AppHandle, path: &str) -> Result<VideoPreview
         "未找到 ffmpeg，无法在应用内播放该格式。安装 ffmpeg 并放进程序目录（或 PATH）后重试，或用底栏「打开」调用外部播放器。".to_string()
     })?;
 
-    transcode(app, &ffmpeg, &source, &target)?;
+    transcode(app, &ffmpeg, &source, &target, format)?;
     asset_scope::allow_file_path(app, &target);
     Ok(VideoPreviewInfo {
         path: target.to_string_lossy().into_owned(),
@@ -84,12 +116,13 @@ fn video_cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// 源文件指纹：路径 + 大小 + 修改时间。改名/内容变化会让旧缓存自然失效。
-fn cache_key(source: &Path) -> Result<String, String> {
+/// 源文件指纹：路径 + 大小 + 修改时间 + 目标容器。改名/内容变化会让旧缓存自然失效。
+fn cache_key(source: &Path, format: TargetFormat) -> Result<String, String> {
     let meta = std::fs::metadata(source).map_err(|e| e.to_string())?;
     let mut hasher = DefaultHasher::new();
     source.to_string_lossy().to_lowercase().hash(&mut hasher);
     meta.len().hash(&mut hasher);
+    format.extension().hash(&mut hasher);
     let modified = meta
         .modified()
         .ok()
@@ -157,9 +190,25 @@ pub fn resolve_ffmpeg() -> Option<PathBuf> {
     None
 }
 
-fn transcode(app: &AppHandle, ffmpeg: &Path, source: &Path, target: &Path) -> Result<(), String> {
+/// 输出分辨率上限：1080p。超过的 4K/8K 片源规模过大，WebView 解码与转码耗时都不可接受，
+/// 且高分辨率片源常带 H.264 level 5.1+，WebView 不一定能解。
+const MAX_OUTPUT_WIDTH: u32 = 1920;
+const MAX_OUTPUT_HEIGHT: u32 = 1080;
+
+fn transcode(
+    app: &AppHandle,
+    ffmpeg: &Path,
+    source: &Path,
+    target: &Path,
+    format: TargetFormat,
+) -> Result<(), String> {
     let total = probe_duration_secs(ffmpeg, source);
-    let temp = target.with_extension("part.mp4");
+    let temp = target.with_extension("part");
+
+    // 保持在 1920×1080 以内，宽高取偶数（libx264 yuv420p 与 vp8 都要求偶数）
+    let scale = format!(
+        "scale=w='min({MAX_OUTPUT_WIDTH},iw)':h='min({MAX_OUTPUT_HEIGHT},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
+    );
 
     let mut ffmpeg_cmd = Command::new(ffmpeg);
     ffmpeg_cmd
@@ -168,15 +217,33 @@ fn transcode(app: &AppHandle, ffmpeg: &Path, source: &Path, target: &Path) -> Re
         .arg(source)
         // 只取首路视频/音频；音频缺失时 ? 让 ffmpeg 不报错
         .args(["-map", "0:v:0", "-map", "0:a:0?"])
-        .args([
-            "-c:v", "libx264",
-            "-preset", "veryfast",
-            "-crf", "22",
-            "-pix_fmt", "yuv420p",
-            "-c:a", "aac",
-            "-b:a", "160k",
-            "-movflags", "+faststart",
-        ])
+        .args(["-vf", scale.as_str()]);
+    match format {
+        TargetFormat::Mp4 => {
+            ffmpeg_cmd.args([
+                "-c:v", "libx264",
+                "-preset", "veryfast",
+                "-crf", "22",
+                "-pix_fmt", "yuv420p",
+                "-c:a", "aac",
+                "-b:a", "160k",
+                "-movflags", "+faststart",
+            ]);
+        }
+        TargetFormat::Webm => {
+            // VP8/Opus：Chromium 自带软件解码，绕开系统缺失 H.264 解码器的情况
+            ffmpeg_cmd.args([
+                "-c:v", "libvpx",
+                "-deadline", "realtime",
+                "-cpu-used", "8",
+                "-b:v", "3M",
+                "-c:a", "libopus",
+                "-b:a", "96k",
+                "-f", "webm",
+            ]);
+        }
+    }
+    ffmpeg_cmd
         .args(["-progress", "pipe:1", "-nostats"])
         .arg(&temp)
         .stdout(Stdio::piped())
@@ -232,14 +299,62 @@ fn transcode(app: &AppHandle, ffmpeg: &Path, source: &Path, target: &Path) -> Re
             .unwrap_or("未知错误")
             .trim()
             .to_string();
+        log::warn!("视频转码失败（{:?}）：{}", target, detail);
         return Err(format!("转码失败：{detail}"));
     }
 
-    // 先写临时文件再原子改名：并发/中断时不会留下半截 mp4 被当成缓存命中
+    // 用 ffprobe 复核产物真的有可解的视频流：避免 ffmpeg 退出码为 0 但产物不可播，
+    // 前端只能看到一句「转码后仍无法播放」而无从排查。
+    if let Err(reason) = validate_output(ffmpeg, &temp) {
+        let _ = std::fs::remove_file(&temp);
+        log::warn!("视频转码产物校验失败（{:?}）：{}", target, reason);
+        return Err(format!("转码失败：产物不可播放（{reason}）"));
+    }
+
+    // 先写临时文件再原子改名：并发/中断时不会留下半截文件被当成缓存命中
     std::fs::rename(&temp, target).map_err(|e| {
         let _ = std::fs::remove_file(&temp);
         format!("写入缓存失败：{e}")
     })?;
+    if let Ok(meta) = std::fs::metadata(target) {
+        log::info!(
+            "视频转码完成 {:?} → {:?}（{} 字节）",
+            source,
+            target,
+            meta.len()
+        );
+    }
+    Ok(())
+}
+
+/// 用同目录的 ffprobe（随 ffmpeg 一起发布）确认产物含视频流；缺 ffprobe 时跳过校验。
+fn validate_output(ffmpeg: &Path, output: &Path) -> Result<(), String> {
+    let probe_name = if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" };
+    let Some(probe) = ffmpeg.parent().map(|dir| dir.join(probe_name)).filter(|p| p.is_file())
+    else {
+        return Ok(());
+    };
+    let mut cmd = Command::new(probe);
+    cmd.args([
+        "-v", "error",
+        "-select_streams", "v:0",
+        "-show_entries", "stream=codec_name,width,height",
+        "-of", "csv=p=0",
+    ])
+    .arg(output);
+    let result = quiet(&mut cmd).output().map_err(|e| e.to_string())?;
+    if !result.status.success() {
+        return Err(String::from_utf8_lossy(&result.stderr)
+            .lines()
+            .last()
+            .unwrap_or("ffprobe 报错")
+            .trim()
+            .to_string());
+    }
+    let text = String::from_utf8_lossy(&result.stdout);
+    if text.trim().is_empty() {
+        return Err("没有可解码的视频流".to_string());
+    }
     Ok(())
 }
 
@@ -293,13 +408,30 @@ mod tests {
         let b = dir.join("b.mkv");
         std::fs::write(&a, b"x").unwrap();
         std::fs::write(&b, b"x").unwrap();
-        assert_ne!(cache_key(&a).unwrap(), cache_key(&b).unwrap());
+        assert_ne!(
+            cache_key(&a, TargetFormat::Mp4).unwrap(),
+            cache_key(&b, TargetFormat::Mp4).unwrap()
+        );
 
-        let before = cache_key(&a).unwrap();
+        let before = cache_key(&a, TargetFormat::Mp4).unwrap();
         std::fs::write(&a, b"xx").unwrap();
-        assert_ne!(before, cache_key(&a).unwrap());
+        assert_ne!(before, cache_key(&a, TargetFormat::Mp4).unwrap());
+        // 容器不同 → 不同缓存
+        assert_ne!(
+            cache_key(&a, TargetFormat::Mp4).unwrap(),
+            cache_key(&a, TargetFormat::Webm).unwrap()
+        );
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn format_parse_defaults_to_mp4() {
+        assert_eq!(TargetFormat::parse(None), TargetFormat::Mp4);
+        assert_eq!(TargetFormat::parse(Some("")), TargetFormat::Mp4);
+        assert_eq!(TargetFormat::parse(Some("webm")), TargetFormat::Webm);
+        assert_eq!(TargetFormat::parse(Some(" WEBM ")), TargetFormat::Webm);
+        assert_eq!(TargetFormat::parse(Some("mp4")), TargetFormat::Mp4);
     }
 
     #[test]

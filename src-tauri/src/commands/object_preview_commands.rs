@@ -48,11 +48,13 @@ pub async fn prepare_video_preview(
     db: State<'_, Database>,
     index: State<'_, SearchIndex>,
     path: String,
+    format: Option<String>,
 ) -> Result<video_preview_service::VideoPreviewInfo, String> {
     allow_preview(&app, &db, &index, &path)?;
     let app_handle = app.clone();
+    let target_format = video_preview_service::TargetFormat::parse(format.as_deref());
     tauri::async_runtime::spawn_blocking(move || {
-        video_preview_service::prepare_video_preview(&app_handle, &path)
+        video_preview_service::prepare_video_preview(&app_handle, &path, target_format)
     })
     .await
     .map_err(|e| format!("转码任务异常：{e}"))?

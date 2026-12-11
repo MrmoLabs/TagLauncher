@@ -525,18 +525,23 @@ export async function getAudioPreview(path: string): Promise<AudioPreviewInfo> {
 }
 
 export interface VideoPreviewInfo {
-  /** 可交给 WebView 播放的本地路径（命中缓存或转码完成时是缓存 mp4） */
+  /** 可交给 WebView 播放的本地路径（命中缓存或转码完成时是缓存文件） */
   path: string;
   converted: boolean;
   from_cache: boolean;
 }
 
 /**
- * 准备 WebView 放不出来的视频（mkv / avi / rmvb 等）：后端调用 ffmpeg 转成缓存 mp4。
+ * 准备 WebView 放不出来的视频（mkv / avi / rmvb 等）：后端调用 ffmpeg 转成缓存文件。
  * 需要本机有 ffmpeg（环境变量 TAGLAUNCHER_FFMPEG、程序同级或 PATH）。
+ * format 默认 mp4（H.264/AAC）；WebView 缺少 H.264 解码能力时用 webm（VP8/Opus）。
  */
-export async function prepareVideoPreview(path: string): Promise<VideoPreviewInfo> {
-  return invokeCmd("prepare_video_preview", { path });
+export async function prepareVideoPreview(
+  path: string,
+  format: "mp4" | "webm" = "mp4",
+): Promise<VideoPreviewInfo> {
+  return invokeCmd("prepare_video_preview", { path, format });
+}
 }
 
 // ---- 收藏 ----
