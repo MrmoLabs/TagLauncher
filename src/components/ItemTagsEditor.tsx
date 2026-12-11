@@ -151,7 +151,8 @@ export function ItemTagsEditor({ item, tags, onSave, onAddNewTag, onRecycleNewTa
   const [pinyinReady, setPinyinReady] = useState(() => getPinyinFn() !== null);
   // 文件夹：可选把本次标签改动同步到库内该文件夹下的全部子对象
   const isFolder = item.type === "folder";
-  const [syncDescendants, setSyncDescendants] = useState(false);
+  // 默认同步到子项：给文件夹打标签时，通常希望其下文件一起带上
+  const [syncDescendants, setSyncDescendants] = useState(true);
   const [descendantCount, setDescendantCount] = useState<number | null>(null);
   useEffect(() => {
     if (!isFolder) {
@@ -207,7 +208,7 @@ export function ItemTagsEditor({ item, tags, onSave, onAddNewTag, onRecycleNewTa
   const handleSave = async () => {
     if (saving || creating) return;
     setSaving(true);
-    const syncMode = isFolder && syncDescendants;
+    const syncMode = isFolder && syncDescendants && descendantCount != null && descendantCount > 0;
     try {
       const selectedSet = new Set(selectedIds);
       const originalIds = item.tags.map((tag) => tag.id);
