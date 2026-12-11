@@ -165,12 +165,10 @@ export function WorkspaceScopeHeader({ visibleCount, pending = false, browseDir 
           <button
             type="button"
             aria-pressed={previewPaneOpen}
-            title={previewPaneOpen ? "关闭右侧预览窗格" : "打开右侧预览窗格：选中对象即时预览"}
+            title={previewPaneOpen ? "关闭右侧预览窗格（Alt+P）" : "打开右侧预览窗格：选中对象即时预览（Alt+P）"}
             aria-label="预览窗格"
             onClick={onTogglePreviewPane}
-            className={`control-chip h-7 min-h-7 shrink-0 gap-1.5 self-center px-2.5 text-[length:calc(13px*var(--ui-font-scale,1))] ${
-              showNestedToggle || parentCabinet || (showRecent && visibleCount > 0) ? "" : "ml-auto"
-            }`}
+            className="control-chip ml-auto h-7 min-h-7 shrink-0 gap-1.5 self-center px-2.5 text-[length:calc(13px*var(--ui-font-scale,1))]"
           >
             <PanelRight aria-hidden="true" size={14} strokeWidth={1.8} />
             {previewPaneOpen ? "隐藏预览" : "预览窗格"}

@@ -13,6 +13,7 @@ import {
   Keyboard,
   List,
   PackageOpen,
+  PanelRight,
   RefreshCw,
   RotateCcw,
   Undo2,
@@ -79,6 +80,8 @@ interface CommandPaletteProps {
   onOpenAbout: () => void;
   /** 有可撤销的批量重命名时传入，命令列表显示「撤销上次批量重命名」 */
   onUndoBatchRename?: () => void;
+  /** 切换右侧预览窗格（与标题栏同一开关） */
+  onTogglePreviewPane?: () => void;
 }
 
 /**
@@ -99,6 +102,7 @@ function CommandPaletteDialog({
   onOpenSettings,
   onOpenAbout,
   onUndoBatchRename,
+  onTogglePreviewPane,
 }: CommandPaletteProps) {
   const setOpen = useAppStore((state) => state.setCommandPaletteOpen);
   const setViewMode = useAppStore((state) => state.setViewMode);
@@ -209,6 +213,16 @@ function CommandPaletteDialog({
     { id: "add-files", title: "添加文件", keywords: "import 导入 添加 文件", icon: FilePlus2, run: () => { void pickFilesToAdd().then((paths) => { if (paths) void onAddItems(paths); }); } },
     { id: "add-folders", title: "添加文件夹", keywords: "import 导入 添加 文件夹", icon: FolderPlus, run: () => { void pickFoldersToAdd().then((paths) => { if (paths) void onAddItems(paths); }); } },
     { id: "refresh", title: "刷新", keywords: "refresh 刷新 reload", icon: RefreshCw, run: () => { void onRefresh(); } },
+    ...(onTogglePreviewPane
+      ? [{
+          id: "toggle-preview-pane",
+          title: "切换预览窗格",
+          hint: isMac ? "⌥+P" : "Alt+P",
+          keywords: "preview 预览 窗格 pane 侧栏",
+          icon: PanelRight,
+          run: onTogglePreviewPane,
+        }]
+      : []),
     { id: "settings", title: "打开设置", hint: isMac ? "⌘+," : "Ctrl+,", keywords: "settings 设置 偏好", icon: Settings2, run: onOpenSettings },
     { id: "graph", title: "打开标签图谱", keywords: "graph 图谱 关系", icon: Tags, run: () => setTagGraphOpen(true) },
     { id: "edit-tags", title: multiSelected ? "为选中项加入标签" : "管理选中项标签", hint: isMac ? "⌘+T" : "Ctrl+T", keywords: "tag 标签 打标 批量", icon: Tags, run: () => {
@@ -224,6 +238,7 @@ function CommandPaletteDialog({
     onOpenAbout,
     onOpenSettings,
     onRefresh,
+    onTogglePreviewPane,
     onUndoBatchRename,
     setShowFavorites,
     setShowRecent,

@@ -248,6 +248,21 @@ function App() {
       return next;
     });
   }, []);
+
+  // Alt+P（与资源管理器一致）切换右侧预览窗格；输入中/覆盖层打开时不抢键
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "p") return;
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable='true']")) return;
+      if (previewItemId !== null || commandPaletteOpen) return;
+      event.preventDefault();
+      togglePreviewPane();
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [togglePreviewPane, previewItemId, commandPaletteOpen]);
   const { migration, dismissMigration } = useVersionCheck();
   // 启动期后台维护：在线更新检查（24h 节流）+ 自动云备份（需在设置中开启）
   useStartupMaintenance();
@@ -879,6 +894,7 @@ function App() {
           onOpenSettings={() => setShowSettings(true)}
           onOpenAbout={handleOpenAbout}
           onUndoBatchRename={hasBatchRenameUndo ? () => { void undoBatchRename().catch(() => {}); } : undefined}
+          onTogglePreviewPane={togglePreviewPane}
         />}
       </Suspense>
       <Suspense fallback={null}>
