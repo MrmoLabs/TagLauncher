@@ -462,3 +462,112 @@ pub fn confirm_signature_relocations(
     let conn = db.get_conn();
     item_service::apply_signature_relocations(&conn, &writes)
 }
+
+// ---------------------------------------------------------------------------
+// 文件夹标签同步：给文件夹打标签时，可选一并作用到库内该文件夹下的所有子对象
+// ---------------------------------------------------------------------------
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderTagSyncResult {
+    /// 实际被改写的对象数（含文件夹自身）
+    pub updated: usize,
+    /// 被改写的对象 id（前端据此刷新视图缓存）
+    pub item_ids: Vec<i64>,
+}
+
+fn folder_item_path(conn: &rusqlite::Connection, id: i64) -> Result<Option<String>, String> {
+    let row: Option<(String, String)> = conn
+        .query_row("SELECT path, type FROM items WHERE id = ?1", [id], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .map(Some)
+        .or_else(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => Ok(None),
+            other => Err(other.to_string()),
+        })?;
+    match row {
+        Some((path, item_type)) if item_type == "folder" => Ok(Some(path)),
+        Some(_) => Ok(None),
+        None => Err(format!("对象不存在（id {id}）")),
+    }
+}
+
+/// 库内位于该文件夹之下的对象 id（不含文件夹自身）。
+fn descendant_item_ids(conn: &rusqlite::Connection, folder_path: &str) -> Result<Vec<i64>, String> {
+    let mut stmt = conn
+        .prepare("SELECT id, path FROM items WHERE id IS NOT NULL")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+        .map_err(|e| e.to_string())?;
+    let mut ids = Vec::new();
+    for row in rows {
+        let (id, path) = row.map_err(|e| e.to_string())?;
+        if crate::commands::object_preview_commands::is_under_dir(folder_path, &path) {
+            ids.push(id);
+        }
+    }
+    Ok(ids)
+}
+
+fn item_tag_ids(conn: &rusqlite::Connection, item_id: i64) -> Result<Vec<i64>, String> {
+    let mut stmt = conn
+        .prepare("SELECT tag_id FROM item_tags WHERE item_id = ?1 ORDER BY position")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([item_id], |r| r.get::<_, i64>(0))
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+/// 文件夹下（库内）可同步的对象数量：前端据此决定是否显示「同步到子项」勾选项。
+#[tauri::command]
+pub fn folder_tag_target_count(db: State<Database>, id: i64) -> Result<usize, String> {
+    let conn = db.get_conn();
+    let Some(folder_path) = folder_item_path(&conn, id)? else {
+        return Ok(0);
+    };
+    descendant_item_ids(&conn, &folder_path).map(|ids| ids.len())
+}
+
+/// 把标签改动一次同步到文件夹自身与其下所有库内子对象（单事务）。
+#[tauri::command(async)]
+pub fn apply_folder_item_tags(
+    db: State<Database>,
+    id: i64,
+    add_tag_ids: Vec<i64>,
+    remove_tag_ids: Vec<i64>,
+) -> Result<FolderTagSyncResult, String> {
+    let conn = db.get_conn();
+    let Some(folder_path) = folder_item_path(&conn, id)? else {
+        return Err("只有文件夹对象支持同步到子项".to_string());
+    };
+    let remove: std::collections::HashSet<i64> = remove_tag_ids.iter().copied().collect();
+    let mut targets = vec![id];
+    targets.extend(descendant_item_ids(&conn, &folder_path)?);
+
+    let mut changes: Vec<(i64, Vec<i64>)> = Vec::new();
+    for item_id in targets {
+        let current = item_tag_ids(&conn, item_id)?;
+        let mut next: Vec<i64> = current
+            .iter()
+            .copied()
+            .filter(|tag| !remove.contains(tag))
+            .collect();
+        for tag in &add_tag_ids {
+            if !next.contains(tag) {
+                next.push(*tag);
+            }
+        }
+        if next != current {
+            changes.push((item_id, next));
+        }
+    }
+    let item_ids: Vec<i64> = changes.iter().map(|(item_id, _)| *item_id).collect();
+    crate::services::tag_service::set_many_item_tags(&conn, &changes)?;
+    Ok(FolderTagSyncResult {
+        updated: item_ids.len(),
+        item_ids,
+    })
+}

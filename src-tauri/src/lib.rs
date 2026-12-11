@@ -638,6 +638,8 @@ pub fn run() {
             open_object_path,
             get_audio_preview,
             prepare_video_preview,
+            folder_tag_target_count,
+            apply_folder_item_tags,
             // 标签管理
             get_tags,
             add_tag,

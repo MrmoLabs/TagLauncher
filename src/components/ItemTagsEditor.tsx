@@ -17,6 +17,8 @@ import { matchesNameQuery } from "../lib/nameMatch";
 import { ensurePinyin, getPinyinFn } from "../lib/pinyinProvider";
 import { scopedTagSearch, scopeSearchKey } from "../lib/tagScopeSearch";
 import { TagScopeNotice } from "./TagScopeNotice";
+import * as db from "../lib/db";
+import { ITEMS_TAG_SYNC_EVENT } from "../hooks/useItems";
 
 // 标签数超过阈值才显示过滤框（与 BatchSelectionToolbar 的 TAG_MENU_FILTER_THRESHOLD 对齐）
 const TAG_FILTER_THRESHOLD = 8;
@@ -87,6 +89,28 @@ export function ItemTagsEditor({ item, tags, onSave, onAddNewTag, onRecycleNewTa
   // 转全局只对当时的「当前层 + 过滤词」有效（见 scopeSearchKey）
   const [searchGlobalKey, setSearchGlobalKey] = useState<string | null>(null);
   const [pinyinReady, setPinyinReady] = useState(() => getPinyinFn() !== null);
+  // 文件夹：可选把本次标签改动同步到库内该文件夹下的全部子对象
+  const isFolder = item.type === "folder";
+  const [syncDescendants, setSyncDescendants] = useState(false);
+  const [descendantCount, setDescendantCount] = useState<number | null>(null);
+  useEffect(() => {
+    if (!isFolder) {
+      setDescendantCount(null);
+      return;
+    }
+    let cancelled = false;
+    void db
+      .folderTagTargetCount(item.id)
+      .then((count) => {
+        if (!cancelled) setDescendantCount(count);
+      })
+      .catch(() => {
+        if (!cancelled) setDescendantCount(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isFolder, item.id]);
   useEffect(() => {
     if (!appliedTagFilter.trim() || pinyinReady) return;
     let cancelled = false;
@@ -124,16 +148,40 @@ export function ItemTagsEditor({ item, tags, onSave, onAddNewTag, onRecycleNewTa
   const handleSave = async () => {
     if (saving || creating) return;
     setSaving(true);
+    const syncMode = isFolder && syncDescendants;
     try {
       const selectedSet = new Set(selectedIds);
       const originalIds = item.tags.map((tag) => tag.id);
       const kept = originalIds.filter((id) => selectedSet.has(id));
       const keptSet = new Set(kept);
       const added = selectedIds.filter((id) => !keptSet.has(id));
+      const removed = originalIds.filter((id) => !selectedSet.has(id));
+
+      // 文件夹同步：后端一次事务改写文件夹自身 + 其下全部库内子对象
+      if (syncMode && (added.length > 0 || removed.length > 0)) {
+        const result = await db.applyFolderItemTags(item.id, added, removed);
+        createdTagIdsRef.current = [];
+        window.dispatchEvent(
+          new CustomEvent(ITEMS_TAG_SYNC_EVENT, { detail: { itemIds: result.itemIds } }),
+        );
+        showToast(
+          result.updated > 1 ? `已同步标签到 ${result.updated} 项` : "已保存标签",
+          "success",
+        );
+        onClose();
+        return;
+      }
+
       await onSave([...kept, ...added]);
       createdTagIdsRef.current = [];
-    } catch {
-      // 失败提示已由 onSave 链路统一弹出
+    } catch (err) {
+      // onSave 链路已由上层统一提示；这里只补同步路径的失败反馈
+      if (syncMode) {
+        showToast(
+          `同步标签失败：${err instanceof Error ? err.message : String(err)}`,
+          "error",
+        );
+      }
     } finally {
       setSaving(false);
     }
@@ -261,6 +309,24 @@ export function ItemTagsEditor({ item, tags, onSave, onAddNewTag, onRecycleNewTa
                 </button>
               ))}
             </div>
+          )}
+
+          {isFolder && descendantCount != null && descendantCount > 0 && (
+            <label className="mb-3 flex cursor-pointer items-start gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-hover)] px-2.5 py-2 text-[length:calc(12px*var(--ui-font-scale,1))] leading-5 text-[var(--text-secondary)]">
+              <input
+                type="checkbox"
+                className="mt-1 h-3.5 w-3.5 shrink-0 accent-[var(--accent-primary)]"
+                checked={syncDescendants}
+                disabled={disabled}
+                onChange={(event) => setSyncDescendants(event.target.checked)}
+              />
+              <span>
+                同时同步到该文件夹下的所有子文件与子文件夹
+                <span className="block text-[length:calc(11px*var(--ui-font-scale,1))] text-[var(--text-faint)]">
+                  库内 {descendantCount} 项；只改 TagLauncher 里的标签，不动磁盘文件
+                </span>
+              </span>
+            </label>
           )}
 
           {tags.length === 0 ? (

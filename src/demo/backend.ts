@@ -718,6 +718,35 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
     // 演示模式没有真实 ffmpeg：明确报错，让预览窗显示「需安装 ffmpeg」提示
     case "prepare_video_preview":
       throw new Error("演示模式不支持视频转码（需要本机 ffmpeg）");
+    case "folder_tag_target_count": {
+      const folder = requireItem(num(args.id));
+      if (folder.type !== "folder") return 0;
+      return state.items.filter(
+        (item) => item.id !== folder.id && isUnderDir(item.path, folder.path),
+      ).length;
+    }
+    case "apply_folder_item_tags": {
+      const folder = requireItem(num(args.id));
+      if (folder.type !== "folder") throw new Error("只有文件夹对象支持同步到子项");
+      const add = ids(args.addTagIds);
+      const remove = new Set(ids(args.removeTagIds));
+      const targets = [
+        folder,
+        ...state.items.filter((item) => item.id !== folder.id && isUnderDir(item.path, folder.path)),
+      ];
+      const changed: number[] = [];
+      for (const item of targets) {
+        const next = Array.from(new Set([...item.tagIds.filter((tagId) => !remove.has(tagId)), ...add]));
+        const same =
+          next.length === item.tagIds.length && next.every((tagId, index) => tagId === item.tagIds[index]);
+        if (!same) {
+          item.tagIds = next;
+          changed.push(item.id);
+        }
+        for (const tagId of next) requireTag(tagId);
+      }
+      return { updated: changed.length, itemIds: changed };
+    }
     case "get_audio_preview": {
       const path = str(args.path);
       const meta = DEMO_AUDIO_META[path];

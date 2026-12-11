@@ -542,6 +542,28 @@ export async function prepareVideoPreview(
 ): Promise<VideoPreviewInfo> {
   return invokeCmd("prepare_video_preview", { path, format });
 }
+
+// ---- 文件夹标签同步 ----
+
+export interface FolderTagSyncResult {
+  /** 实际被改写的对象数（含文件夹自身） */
+  updated: number;
+  /** 被改写的对象 id（供视图缓存刷新） */
+  itemIds: number[];
+}
+
+/** 库内位于该文件夹之下、可一并打标签的对象数量（前端据此决定是否显示勾选项）。 */
+export async function folderTagTargetCount(id: number): Promise<number> {
+  return invokeCmd("folder_tag_target_count", { id });
+}
+
+/** 把标签改动一次同步到文件夹自身与其下所有库内子对象（后端单事务）。 */
+export async function applyFolderItemTags(
+  id: number,
+  addTagIds: number[],
+  removeTagIds: number[],
+): Promise<FolderTagSyncResult> {
+  return invokeCmd("apply_folder_item_tags", { id, addTagIds, removeTagIds });
 }
 
 // ---- 收藏 ----

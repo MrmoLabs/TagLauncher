@@ -27,6 +27,9 @@ export const SET_FAVORITES_EVENT = "taglauncher-set-favorites";
  *  文件夹时后端按文件ID重定位并写库）通知本地缓存重新读取该对象。 */
 export const ITEM_REFRESH_EVENT = "taglauncher-item-refresh";
 
+/** 多对象标签已由后端批量改写（文件夹标签同步）：detail: { itemIds }，按 ID 增量刷新。 */
+export const ITEMS_TAG_SYNC_EVENT = "taglauncher-items-tag-sync";
+
 /**
  * 写操作错误反馈包装：失败时弹出可读 toast 再向上抛出。
  * 保持原行为——本地乐观更新只在写成功后进行，失败抛出即跳过本地更新。
@@ -407,6 +410,22 @@ export function useItems() {
     window.addEventListener(ITEM_REFRESH_EVENT, handler);
     return () => window.removeEventListener(ITEM_REFRESH_EVENT, handler);
   }, [refreshItemById]);
+
+  // 文件夹标签同步（后端一次改写文件夹 + 其下全部库内子对象）：按返回的 id 增量刷新
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const raw = (event as CustomEvent<{ itemIds?: unknown }>).detail?.itemIds;
+      if (!Array.isArray(raw)) return;
+      const ids = raw.filter((id): id is number => typeof id === "number");
+      if (ids.length === 0) return;
+      void db
+        .getItemsByIds(ids, false)
+        .then(applyChangedItems)
+        .catch((error: unknown) => console.error("同步文件夹标签后刷新失败:", error));
+    };
+    window.addEventListener(ITEMS_TAG_SYNC_EVENT, handler);
+    return () => window.removeEventListener(ITEMS_TAG_SYNC_EVENT, handler);
+  }, [applyChangedItems]);
 
   const removeLocalItems = useCallback((ids: number[]) => {
     store.remove(ids);

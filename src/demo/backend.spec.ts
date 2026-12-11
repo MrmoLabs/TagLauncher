@@ -36,3 +36,43 @@ it("演示模式批量重命名支持同目录互换，并能换回", async () =
   const restored = await Promise.all([9, 10].map((id) => handleInvoke<ItemWithTags>("get_item", { id })));
   expect(restored.map((item) => item.path)).toEqual(before.map((item) => item.path));
 });
+
+it("文件夹标签同步：一次写入文件夹与其下全部库内子对象", async () => {
+  type SyncResult = { updated: number; itemIds: number[] };
+  const folderBefore = await handleInvoke<ItemWithTags>("get_item", { id: 1 });
+  const child = await handleInvoke<ItemWithTags>("add_item", {
+    path: "C:\\Users\\Ryu\\Documents\\工作文档\\同步子项.txt",
+  });
+  const allTags = await handleInvoke<Array<{ id: number }>>("get_tags");
+  // 选一个文件夹还没有的标签，才能验证「文件夹自身也被改写」
+  const tagId = allTags.find((tag) => !folderBefore.tags.some((owned) => owned.id === tag.id))!.id;
+  try {
+    const count = await handleInvoke<number>("folder_tag_target_count", { id: 1 });
+    expect(count).toBeGreaterThan(0);
+
+    const result = await handleInvoke<SyncResult>("apply_folder_item_tags", {
+      id: 1,
+      addTagIds: [tagId],
+      removeTagIds: [],
+    });
+    expect(result.itemIds).toContain(1);
+    expect(result.itemIds).toContain(child.id);
+    expect(result.updated).toBe(result.itemIds.length);
+
+    const folderAfter = await handleInvoke<ItemWithTags>("get_item", { id: 1 });
+    const childAfter = await handleInvoke<ItemWithTags>("get_item", { id: child.id });
+    expect(folderAfter.tags.map((tag) => tag.id)).toContain(tagId);
+    expect(childAfter.tags.map((tag) => tag.id)).toContain(tagId);
+
+    // 移除同样作用于子对象
+    await handleInvoke("apply_folder_item_tags", { id: 1, addTagIds: [], removeTagIds: [tagId] });
+    const childCleared = await handleInvoke<ItemWithTags>("get_item", { id: child.id });
+    expect(childCleared.tags.map((tag) => tag.id)).not.toContain(tagId);
+  } finally {
+    await handleInvoke("remove_items", { ids: [child.id] }).catch(() => {});
+    await handleInvoke("set_item_tags", {
+      itemId: 1,
+      tagIds: folderBefore.tags.map((tag) => tag.id),
+    });
+  }
+});
