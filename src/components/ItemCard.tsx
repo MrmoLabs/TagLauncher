@@ -1,6 +1,6 @@
 import { memo, useState, useRef, useEffect } from "react";
 import { itemDisplayName, itemNameTitle } from "../lib/itemDisplay";
-import { FolderOpen, Play, TriangleAlert } from "lucide-react";
+import { Eye, TriangleAlert } from "lucide-react";
 import { ContextMenu } from "./ContextMenu";
 import { DraggableTagList } from "./DraggableTagList";
 import { FavoriteStar } from "./FavoriteStar";
@@ -8,7 +8,6 @@ import { ItemDragHandle } from "./ItemDragHandle";
 import { ItemTagsEditor } from "./ItemTagsEditor";
 import { ItemVisualIcon } from "./ItemVisualIcon";
 import { useItemDragStart } from "./useItemDragStart";
-import { cardOpenLabel } from "../lib/itemActionCopy";
 import { getFileSuffix, getTypeLabel, getTypeDetail, formatRelativeTime } from "../lib/itemUtils";
 import { useInternalDragStore } from "../stores/internalDragStore";
 import { useAppStore } from "../stores/appStore";
@@ -99,25 +98,22 @@ export function useSlotContainer(slots: ItemSlotDescriptor[], item: ItemWithTags
   return ref;
 }
 
-function ItemOpenButton({
+function ItemPreviewButton({
   item,
-  onLaunch,
   compact = false,
 }: {
   item: ItemWithTags;
-  onLaunch: () => void;
   compact?: boolean;
 }) {
-  const label = cardOpenLabel(item.type);
-  const Icon = item.type === "folder" ? FolderOpen : Play;
+  const label = "快速预览";
   return (
     <button
       type="button"
-      // 卡片/行是单一 Tab 停点（roving focus）：启动按钮退出 Tab 序，键盘用 Enter 启动
+      // 卡片/行是单一 Tab 停点（roving focus）：预览按钮退出 Tab 序，键盘用 Space 预览
       tabIndex={-1}
       onClick={(event) => {
         event.stopPropagation();
-        onLaunch();
+        useAppStore.getState().setPreviewItemId(item.id);
       }}
       onDoubleClick={(event) => {
         event.stopPropagation();
@@ -130,7 +126,7 @@ function ItemOpenButton({
           : "bg-[var(--accent-primary-bg)]"
       }`}
     >
-      <Icon className="h-3 w-3" fill={item.type === "folder" ? "none" : "currentColor"} aria-hidden="true" />
+      <Eye className="h-3 w-3" aria-hidden="true" />
     </button>
   );
 }
@@ -265,7 +261,7 @@ function ItemCardBody({
                 <FavoriteStar active={item.is_favorite} onClick={onToggleFavorite} />
               </div>
               <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                <ItemOpenButton item={item} onLaunch={onLaunch} compact />
+                <ItemPreviewButton item={item} compact />
                 <ItemDragHandle
                   onPointerDown={handleItemHandlePointerDown}
                   className="h-7 w-7 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
@@ -335,7 +331,7 @@ function ItemCardBody({
                 {modSlots.header.length > 0 && <div ref={headerSlotRef} className="flex items-center gap-1" />}
                 <div className="flex items-center gap-0.5 rounded-[var(--radius-md)] bg-[var(--bg-card)] p-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
                   {modSlots.actions.length > 0 && <div ref={actionsSlotRef} className="flex items-center gap-1" />}
-                  <ItemOpenButton item={item} onLaunch={onLaunch} compact />
+                  <ItemPreviewButton item={item} compact />
                   <ItemDragHandle
                     onPointerDown={handleItemHandlePointerDown}
                     className="h-7 w-7 opacity-100"
