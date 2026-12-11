@@ -79,7 +79,13 @@ function noticeLinkedCabinet(placement: ImportPlacement): void {
   }
 }
 
-export function useFolderImport(addItems: (paths: string[], context?: db.AddItemsContext) => Promise<void>) {
+export function useFolderImport(
+  addItems: (
+    paths: string[],
+    context?: db.AddItemsContext,
+    options?: { silent?: boolean },
+  ) => Promise<{ created: number; existing: number; failed: number }>,
+) {
   const [pendingPaths, setPendingPaths] = useState<string[] | null>(null);
   const [folderNames, setFolderNames] = useState<string[]>([]);
   const [fileCount, setFileCount] = useState(0);

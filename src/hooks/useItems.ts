@@ -466,26 +466,38 @@ export function useItems() {
     };
   }, [linkedFolder, selectedCabinetId, stats]);
 
-  const addItems = useCallback(async (paths: string[], context?: AddItemsContext) => {
-    await withErrorToast("批量导入", async () => {
+  const addItems = useCallback(async (
+    paths: string[],
+    context?: AddItemsContext,
+    options?: { silent?: boolean },
+  ): Promise<{ created: number; existing: number; failed: number }> => {
+    return await withErrorToast("批量导入", async () => {
       const result = await db.addItems(paths, context);
-      if (result.failed.length > 0) {
-        const first = result.failed[0];
-        showToast(`导入失败 ${result.failed.length} 项：${getPathDisplayName(first.path)}（${first.error}）`, "warning");
+      const summary = {
+        created: result.createdCount,
+        existing: result.items.length - result.createdCount,
+        failed: result.failed.length,
+      };
+      if (!options?.silent) {
+        if (result.failed.length > 0) {
+          const first = result.failed[0];
+          showToast(`导入失败 ${result.failed.length} 项：${getPathDisplayName(first.path)}（${first.error}）`, "warning");
+        }
+        if (result.items.length > 0) {
+          // 后端按文件身份判重并标注实际新建数（改名/移动后的重拖会合并既有记录，
+          // 不计入新建）——导入反馈以 createdCount 为准，不用路径字符串近似。
+          const importedCount = result.createdCount;
+          const duplicateCount = result.items.length - importedCount;
+          if (importedCount === 0) {
+            showToast(`${duplicateCount} 个对象已存在，无需导入`, "info");
+          } else if (duplicateCount > 0) {
+            showToast(`已导入 ${importedCount} 个对象，${duplicateCount} 个已存在跳过`, "success");
+          } else {
+            showToast(`已导入 ${importedCount} 个对象`, "success");
+          }
+        }
       }
-      if (result.items.length === 0) return;
-
-      // 后端按文件身份判重并标注实际新建数（改名/移动后的重拖会合并既有记录，
-      // 不计入新建）——导入反馈以 createdCount 为准，不用路径字符串近似。
-      const importedCount = result.createdCount;
-      const duplicateCount = result.items.length - importedCount;
-      if (importedCount === 0) {
-        showToast(`${duplicateCount} 个对象已存在，无需导入`, "info");
-      } else if (duplicateCount > 0) {
-        showToast(`已导入 ${importedCount} 个对象，${duplicateCount} 个已存在跳过`, "success");
-      } else {
-        showToast(`已导入 ${importedCount} 个对象`, "success");
-      }
+      if (result.items.length === 0) return summary;
 
       const changedItems = await db.getItemsByIds(result.items.map((item) => item.id), false);
       applyChangedItems(changedItems);
@@ -501,6 +513,7 @@ export function useItems() {
           new CustomEvent("taglauncher-items-added", { detail: { items: changedItems } }),
         );
       }
+      return summary;
     });
   }, [applyChangedItems]);
 

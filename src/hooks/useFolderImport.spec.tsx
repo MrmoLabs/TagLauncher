@@ -33,7 +33,7 @@ describe("useFolderImport 导入上下文快照", () => {
       () => new Promise((resolve) => { finishClassify = resolve; }),
     );
     vi.mocked(db.expandFolderImport).mockResolvedValue({ paths: ["D:\\Work\\Docs\\a.txt"], truncated: false });
-    const addItems = vi.fn(async () => {});
+    const addItems = vi.fn(async () => ({ created: 1, existing: 0, failed: 0 }));
     const { result } = renderHook(() => useFolderImport(addItems));
 
     let pending!: Promise<void>;
@@ -61,7 +61,7 @@ describe("useFolderImport 导入上下文快照", () => {
     vi.mocked(db.expandFolderImport).mockImplementationOnce(
       () => new Promise((resolve) => { finishExpand = resolve; }),
     );
-    const addItems = vi.fn(async () => {});
+    const addItems = vi.fn(async () => ({ created: 1, existing: 0, failed: 0 }));
     const { result } = renderHook(() => useFolderImport(addItems));
     await act(async () => { await result.current.requestAddPaths(["D:\\Work\\Docs"]); });
 
@@ -76,7 +76,7 @@ describe("useFolderImport 导入上下文快照", () => {
   it("关联目录柜不传入 cabinetId，并提示不会移动磁盘文件", async () => {
     useAppStore.setState({ selectedCabinetId: 5, selectedTagIds: [] });
     vi.mocked(db.classifyImportPaths).mockResolvedValue({ files: ["D:\\x.exe"], folders: [] });
-    const addItems = vi.fn(async () => {});
+    const addItems = vi.fn(async () => ({ created: 1, existing: 0, failed: 0 }));
     const { result } = renderHook(() => useFolderImport(addItems));
     await act(async () => { await result.current.requestAddPaths(["D:\\x.exe"]); });
     expect(addItems).toHaveBeenCalledWith(["D:\\x.exe"], {});
