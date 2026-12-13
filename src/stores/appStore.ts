@@ -282,6 +282,8 @@ interface AppState {
   setTagRelations: (relations: TagRelation[]) => void;
   setCabinets: (cabinets: Cabinet[]) => void;
   setSelectedTagIds: (ids: number[]) => void;
+  /** 侧栏标签单击：只按此标签筛选；已只选中它时再次单击则清空 */
+  selectOnlyTag: (id: number) => void;
   toggleTagSelection: (id: number) => void;
   /** 右键标签的反选切换：反选与正选互斥，加入反选时从正选移除 */
   toggleTagExclusion: (id: number) => void;
@@ -424,6 +426,21 @@ export const useAppStore = create<AppState>((set, get) => {
       ? state
       : { selectedTagIds: ids, excludedTagIds: nextExcluded, showFavorites: false, showRecent: false };
   }),
+
+  selectOnlyTag: (id) =>
+    set((state) => {
+      const onlyThis =
+        state.selectedTagIds.length === 1 &&
+        state.selectedTagIds[0] === id &&
+        state.excludedTagIds.length === 0;
+      // 再次单击当前唯一正选 → 回到全部；否则替换为「只看这一个标签」并清空反选
+      return {
+        selectedTagIds: onlyThis ? [] : [id],
+        excludedTagIds: [],
+        showFavorites: false,
+        showRecent: false,
+      };
+    }),
 
   toggleTagSelection: (id) =>
     set((state) => ({

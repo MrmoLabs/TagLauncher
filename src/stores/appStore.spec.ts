@@ -55,6 +55,33 @@ describe("appStore", () => {
     expect(useAppStore.getState().showFavorites).toBe(false);
   });
 
+  it("selectOnlyTag 单击只看该标签，再次单击清空；反选/收藏/最近一并复位", () => {
+    useAppStore.setState({
+      selectedTagIds: [10, 20],
+      excludedTagIds: [30],
+      selectedCabinetId: 2,
+      showFavorites: true,
+      showRecent: true,
+    });
+
+    useAppStore.getState().selectOnlyTag(40);
+    expect(useAppStore.getState().selectedTagIds).toEqual([40]);
+    expect(useAppStore.getState().excludedTagIds).toEqual([]);
+    expect(useAppStore.getState().selectedCabinetId).toBe(2);
+    expect(useAppStore.getState().showFavorites).toBe(false);
+    expect(useAppStore.getState().showRecent).toBe(false);
+
+    // 已是唯一正选且无反选：再次单击 = 取消筛选
+    useAppStore.getState().selectOnlyTag(40);
+    expect(useAppStore.getState().selectedTagIds).toEqual([]);
+
+    // 同一标签仍被反选时，单击应清反选并保留该正选（不误判成“再次单击”）
+    useAppStore.setState({ selectedTagIds: [40], excludedTagIds: [50] });
+    useAppStore.getState().selectOnlyTag(40);
+    expect(useAppStore.getState().selectedTagIds).toEqual([40]);
+    expect(useAppStore.getState().excludedTagIds).toEqual([]);
+  });
+
   it("切换文件柜时子目录归零，平铺开关保持", () => {
     useAppStore.setState({ selectedCabinetId: 1, cabinetDir: "D:\\Photos\\2024", cabinetFlat: true });
 

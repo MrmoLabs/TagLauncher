@@ -70,8 +70,7 @@ function currentRow(dialog: HTMLElement) {
 }
 
 describe("侧栏添加子标签入口", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+  beforeEach(() => {    vi.clearAllMocks();
     localStorage.clear();
     // jsdom 无布局，scrollIntoView 未实现；行为由真实浏览器负责，这里只需可调用
     Element.prototype.scrollIntoView = vi.fn();
@@ -129,5 +128,31 @@ describe("侧栏添加子标签入口", () => {
     expect(document.querySelector('[data-tag-row-id="1"]')).toHaveAttribute("data-tag-parent-id", "2");
     await userEvent.click(toggle);
     expect(screen.queryByTestId("tag-root-drop")).toBeNull();
+  });
+
+  it("单击标签只按该标签筛选，Ctrl+单击叠加，再次单击取消", () => {
+    renderSidebar();
+    useAppStore.setState({
+      selectedTagIds: [],
+      excludedTagIds: [],
+      showFavorites: false,
+      showRecent: false,
+    });
+    const tagA = document.querySelector<HTMLElement>('[data-tag-row-id="1"]')!;
+    const tagB = document.querySelector<HTMLElement>('[data-tag-row-id="2"]')!;
+
+    fireEvent.click(tagA);
+    expect(useAppStore.getState().selectedTagIds).toEqual([1]);
+
+    fireEvent.click(tagB, { ctrlKey: true });
+    expect(useAppStore.getState().selectedTagIds).toEqual([1, 2]);
+
+    // 普通单击替换为只看这一个
+    fireEvent.click(tagB);
+    expect(useAppStore.getState().selectedTagIds).toEqual([2]);
+
+    // 再次单击同一个唯一正选 → 清空
+    fireEvent.click(tagB);
+    expect(useAppStore.getState().selectedTagIds).toEqual([]);
   });
 });

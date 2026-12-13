@@ -179,7 +179,7 @@ const SidebarTagRow = memo(function SidebarTagRow({
         style={active ? ACTIVE_TAG_STYLE : undefined}
         onPointerDown={(event) => onPointerDown(event, tag, parentId)}
         onClick={(event) => onClick(event, tag.id)}
-        title={isDraggingAny ? undefined : `${tag.name}。${hasChildren ? "单击筛选并包含下级标签；Alt+单击排除" : "单击筛选；Alt+单击排除"}`}
+        title={isDraggingAny ? undefined : `${tag.name}。${hasChildren ? "单击只看此标签（含下级）；Ctrl+单击叠加；Alt+单击排除" : "单击只看此标签；Ctrl+单击叠加；Alt+单击排除"}`}
         onKeyDown={(event) => {
           if (event.key === "F2" || event.key === "Delete") {
             event.preventDefault();
@@ -344,6 +344,7 @@ export function Sidebar({
   const excludedTagIds = useAppStore((state) => state.excludedTagIds);
   const tagRelations = useAppStore((state) => state.tagRelations);
   const toggleTagSelection = useAppStore((state) => state.toggleTagSelection);
+  const selectOnlyTag = useAppStore((state) => state.selectOnlyTag);
   const toggleTagExclusion = useAppStore((state) => state.toggleTagExclusion);
   const setSelectedTagIds = useAppStore((state) => state.setSelectedTagIds);
   const setTagGraphOpen = useAppStore((state) => state.setTagGraphOpen);
@@ -711,8 +712,13 @@ export function Sidebar({
       toggleTagExclusion(tagId);
       return;
     }
-    toggleTagSelection(tagId);
-  }, [toggleTagExclusion, toggleTagSelection]);
+    // Ctrl / ⌘ + 单击 = 叠加到当前筛选（且）；普通单击 = 只看这一个标签
+    if (event.ctrlKey || event.metaKey) {
+      toggleTagSelection(tagId);
+      return;
+    }
+    selectOnlyTag(tagId);
+  }, [selectOnlyTag, toggleTagExclusion, toggleTagSelection]);
 
   const handleCabinetClick = useCallback((cabinetId: number) => {
     if (shouldSuppressInternalDragClick()) return;
